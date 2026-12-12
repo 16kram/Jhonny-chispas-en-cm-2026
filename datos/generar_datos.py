@@ -255,6 +255,50 @@ for pant in range(9):
           f"e={vars_.get('e')} e2={vars_.get('e2')} e3={vars_.get('e3')} "
           f"m={vars_.get('m')} v={vars_.get('v')} t$={bytes(vars_['t$'])!r}")
 
+# Ajustes pedidos por Esteban tras probar en el móvil:
+# - Pantalla 8 para el jugador (índice 7, La Oficina): el tubo
+#   magenta ocupa las filas 1-2 de la columna 6, pero el BASIC
+#   hacía nacer/reaparecer la gota en la fila 4 (k=uk=4), con una
+#   fila vacía entre tubo y gota. Nace en la fila 3, pegada al
+#   tubo; caída, salpicadura (dk=7) y peligro no cambian. Las
+#   otras gotas activas ya nacen pegadas a su soporte: pantalla 1
+#   (índice 0) bajo la plataforma de la fila 5 y pantalla 3
+#   (índice 2) bajo el tubo de las filas 2-3.
+params[7]["k"] = 3
+params[7]["uk"] = 3
+# - Pantalla 5 para el jugador (índice 4): el enganche del vagón
+#   (fila 14, columna 10) se imprimía con INK 2 en el BASIC y
+#   salía rojo. Pasa a azul INK 1 BRIGHT; el bit BRIGHT sirve de
+#   marca para que es_pared lo siga tratando como pared (la
+#   colisión se decide por INK 2) sin cambiar el comportamiento.
+_bitmap, _attr = maps["pant4"].cells[14][10]
+maps["pant4"].cells[14][10] = (_bitmap, 0x41)
+# - Pantalla 9 para el jugador (índice 8): la máquina de
+#   climatización azul (filas 10-16, columnas 26-31) se imprimía
+#   con INK 1 BRIGHT y la colisión del BASIC solo mira INK 2, así
+#   que Johnny a veces se metía dentro saltando desde arriba o
+#   por los huecos laterales. El perímetro pasa a glifo blanco
+#   con PAPER 1/INK 2 BRIGHT (0x4a): se ve azul sólido igual,
+#   pero es_pared lo trata como pared. Los detalles interiores
+#   (rejillas de las filas 11, 13 y 15) quedan como el original,
+#   inalcanzables tras el perímetro sólido. No se toca el agua
+#   azul de otras pantallas, que sigue sin ser pared.
+#   La línea 4875 además dejaba espacios invisibles INK 2 encima
+#   (fila 9, columnas 26-29) y a la izquierda (columna 25, filas
+#   10, 12 y 15): en el BASIC por caracteres hacían de tope, pero
+#   en píxel Johnny quedaba flotando sobre la máquina y no podía
+#   tocarla desde el suelo. Con el perímetro azul sólido esos
+#   topes invisibles sobran y se retiran; la colisión queda en
+#   la silueta visible de la máquina.
+for _r in range(10, 17):
+    for _c in range(26, 32):
+        if _r in (10, 16) or _c in (26, 31):
+            maps["pant8"].cells[_r][_c] = (bytes(8), 0x4a)
+for _c in range(26, 30):
+    maps["pant8"].cells[9][_c] = (bytes(8), 6)
+for _r in (10, 12, 15):
+    maps["pant8"].cells[_r][25] = (bytes(8), 6)
+
 scr = Screen(); run_routine(900, 935, scr, {})
 maps["titulo"] = scr
 scr = Screen(); scr.ink = 0; scr.perm["ink"] = 0; run_routine(3900, 3980, scr, {"t$": decode_str("                "), "vidas": 3})
@@ -297,6 +341,7 @@ extra = {}
 for name, (charset, code) in {
     "blanco": (251, 32), "bombilla": (251, 144 + 18),
     "johnny_a": (251, 144), "johnny_b": (251, 145),
+    "enganche": (251, 138),  # bloque izquierdo del enganche vagón
 }.items():
     extra[name] = gid(glyph_bytes(charset, code))
 for d in range(10):
@@ -543,6 +588,7 @@ for i, g in enumerate(glyphs):
     parts.append(f"        db " + ",".join(str(b) for b in g) + f"  ; {i}")
 parts.append(f"GLIFO_BLANCO equ {extra['blanco']}")
 parts.append(f"GLIFO_BOMBILLA equ {extra['bombilla']}")
+parts.append(f"GLIFO_ENGANCHE equ {extra['enganche']}")
 for d in range(10):
     parts.append(f"GLIFO_DIGITO{d} equ {extra[f'digito{d}']}")
 parts.append(f"GLIFO_RAYO_IZQ equ {extra['rayo_izq']}")

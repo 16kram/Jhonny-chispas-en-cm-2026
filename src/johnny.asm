@@ -29,8 +29,6 @@ inicio:
         im 1
         ei
         call borde_negro
-        ld a,1
-        ld (musica_on),a        ; música ON por defecto al arrancar
         call musica_reiniciar
         jp titulo
 
@@ -183,10 +181,25 @@ celda_mapa:
         ret
 
 ; B=fila C=columna -> carry=1 si es pared (INK 2, como ATTR en BASIC)
+; Excepción: el enganche del vagón de la pantalla 5 (índice 4)
+; va en azul INK 1 BRIGHT a petición de Esteban, pero sigue
+; siendo pared como cuando iba en INK 2. Se reconoce por glifo
+; + atributo para no convertir en pared el agua azul brillante
+; de otras pantallas.
 es_pared:
         call celda_mapa
+        ld a,(hl)
+        cp GLIFO_ENGANCHE
+        jr nz,.normal
         inc hl
         ld a,(hl)
+        cp 0x41
+        jr z,.si
+        jr .comprueba
+.normal:
+        inc hl
+        ld a,(hl)
+.comprueba:
         and 7
         cp 2
         jr z,.si
@@ -1365,7 +1378,7 @@ tecla_enter_toggle:
         xor a
         ret
 
-txt_pulse_tecla: db "PULSE UNA TECLA PARA EMPEZAR",0
+txt_pulse_tecla: db "PULSE UNA TECLA PARA COMENZAR",0
 txt_musica_on:  db "MUSICA ON ",0
 txt_musica_off: db "MUSICA OFF",0
 txt_musica_blank: db "          ",0
@@ -2179,12 +2192,15 @@ dibujar_temperatura:
 
 ; ---------------------------------------------------------------------
 ; Física píxel a píxel de Johnny
-; Rectángulo de colisión: x+1..x+14, y+1..y+15 sobre tiles INK 2.
+; Rectángulo de colisión: x+3..x+12, y+1..y+15 sobre tiles INK 2.
+; El ancho es la silueta visible de Johnny (frames x+3..x+12);
+; con x+1..x+14 quedaba separado de las paredes por píxeles
+; transparentes del sprite y no llegaba a tocarlas.
 ; ---------------------------------------------------------------------
 ; Carry=1 si el rectángulo candidato (cand_x,cand_y) toca pared
 rect_colisiona:
-        ld a,(cand_x) : inc a : srl a : srl a : srl a : ld (col_ini),a
-        ld a,(cand_x) : add a,14 : srl a : srl a : srl a : ld (col_fin),a
+        ld a,(cand_x) : add a,3 : srl a : srl a : srl a : ld (col_ini),a
+        ld a,(cand_x) : add a,12 : srl a : srl a : srl a : ld (col_fin),a
         ld a,(cand_y) : inc a : srl a : srl a : srl a : ld (fil_ini),a
         ld a,(cand_y) : add a,15 : srl a : srl a : srl a : ld (fil_fin),a
         ld a,(fil_ini) : ld (fil_act),a
@@ -2204,11 +2220,13 @@ rect_colisiona:
         or a
         ret
 
-; Carry=1 si hay suelo sólido justo bajo los pies (y+16)
+; Carry=1 si hay suelo sólido justo bajo los pies (y+16), en el
+; mismo ancho visible x+3..x+12: con la caja ancha detectaba
+; suelo invisible lateral y Johnny quedaba flotando.
 hay_suelo:
         ld a,(jpy) : add a,16 : srl a : srl a : srl a : ld b,a
-        ld a,(jpx) : inc a : srl a : srl a : srl a : ld (col_ini),a
-        ld a,(jpx) : add a,14 : srl a : srl a : srl a : ld (col_fin),a
+        ld a,(jpx) : add a,3 : srl a : srl a : srl a : ld (col_ini),a
+        ld a,(jpx) : add a,12 : srl a : srl a : srl a : ld (col_fin),a
         ld a,(col_ini) : ld (col_act),a
 .hs_col:
         ld a,(jpy) : add a,16 : srl a : srl a : srl a : ld b,a
@@ -2388,21 +2406,27 @@ colisiones_enemigos_pixel:
         ret
 .ce_e6:
         ld a,(tipo_v) : cp 2 : ret nz
-        ; interruptor en celda (3,7), salida en (23,15)
+        ; Interruptor en celda (3,7), como la rutina 8100 del
+        ; BASIC (8170): sin activarlo no se gana. La antigua
+        ; salida por celdas (23,15) era el tope invisible junto
+        ; a la máquina; en píxel Esteban precisa que se gana al
+        ; tocar la máquina estando en el suelo, no antes ni
+        ; montado encima. Máquina x=208: Johnny pegado jpx=195
+        ; (visible hasta 207), suelo jpy=120 (pies en 136).
         ld b,24 : ld c,56 : ld d,8 : ld e,8
         call toca_johnny
-        jr nc,.ce_salida
-        ld a,(e3_b) : or a : jr nz,.ce_salida
+        jr nc,.ce_maquina
+        ld a,(e3_b) : or a : jr nz,.ce_maquina
         ld a,1 : ld (e3_b),a
         call pitido_bombilla
         ld hl,spr_interruptor
         ld b,21 : ld c,14 : ld d,2 : ld e,1 : ld a,0x44
         call dibujar_sprite
-.ce_salida:
+.ce_maquina:
         ld a,(e3_b) : or a : ret z
-        ld b,184 : ld c,120 : ld d,8 : ld e,8
-        call toca_johnny
-        ret nc
+        ld a,(en_suelo) : or a : ret z
+        ld a,(jpy) : cp 120 : ret nz
+        ld a,(jpx) : cp 195 : ret c
         ld a,1 : ld (ganado),a
         ret
 
@@ -2950,13 +2974,13 @@ enemigo6:
 .e6_interruptor:
         ld a,(jy)
         cp 7
-        jr nz,.e6_final
+        jr nz,.e6_avanza
         ld a,(jx)
         cp 3
-        jr nz,.e6_final
+        jr nz,.e6_avanza
         ld a,(e3_b)
         or a
-        jr nz,.e6_final
+        jr nz,.e6_avanza
         ld a,1
         ld (e3_b),a
         call pitido_bombilla
@@ -2967,18 +2991,10 @@ enemigo6:
         ld e,1
         ld a,0x44
         call dibujar_sprite
-.e6_final:
-        ld a,(e3_b)
-        or a
-        jr z,.e6_avanza
-        ld a,(jy)
-        cp 15
-        jr nz,.e6_avanza
-        ld a,(jx)
-        cp 23
-        jr nz,.e6_avanza
-        ld a,1
-        ld (ganado),a
+        ; Ganar se comprueba cada tick en colisiones_enemigos_pixel:
+        ; interruptor activado + Johnny en el suelo (jpy=120)
+        ; tocando la máquina (jpx=195). Aquí ya no vale la celda
+        ; (23,15) del BASIC, que disparaba antes del contacto.
 .e6_avanza:
         ld hl,e3_g
         inc (hl)
@@ -3637,7 +3653,7 @@ txt_col:    ds 1
 itl_glifo:  ds 1
 test_mode:  ds 1
 test_msg_cont: ds 1
-musica_on:  ds 1
+musica_on:  db 1                ; música ON por defecto al cargar
 musica_contexto: ds 1
 musica_tabla: ds 2
 musica_enter_prev: ds 1

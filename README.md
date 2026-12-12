@@ -386,7 +386,7 @@ cada pantalla ~4 s reales, contando frames de interrupción
 ## Atracción 2,5 s, texto inferior, termómetro y rótulo (12-12-2026)
 
 - Modo atracción: 62 vueltas, ~2,5 s reales por pantalla
-  (antes 100, ~4 s), con «PULSE UNA TECLA PARA EMPEZAR» abajo
+  (antes 100, ~4 s), con «PULSE UNA TECLA PARA COMENZAR» abajo
   en fila 21, INK 6.
 - Termómetro ~1,5x más rápido (incremento A*256/2, antes /3):
   pantalla 0 (A=0,1) ~61 s -> ~42 s al máximo; Los Contadores
@@ -560,3 +560,127 @@ cada pantalla ~4 s reales, contando frames de interrupción
   OFF en silencio. `verify28.mjs`: flecha, rayos y pared sin
   mancha intactos.
 - No subido a GitHub en esta ronda.
+
+## Gota pegada al tubo y enganche azul (12-12-2026)
+
+- Pantalla 8 para el jugador (índice 7, La Oficina): el tubo
+  magenta ocupa las filas 1-2 de la columna 6, pero la gota
+  nacía/reaparecía en la fila 4 (k=uk=4 en el BASIC), con una
+  fila vacía entre tubo y gota, como en la captura de Esteban.
+  Ahora nace en la fila 3, pegada al tubo (`params[7]` en el
+  generador); caída, salpicadura en la fila 8 y peligro no
+  cambian. Las otras gotas activas ya nacían pegadas a su
+  soporte: pantalla 1 (índice 0) bajo la plataforma de la
+  fila 5 y pantalla 3 (índice 2) bajo el tubo de las filas 2-3.
+- Pantalla 5 para el jugador (índice 4): el enganche del vagón
+  (fila 14, columna 10) salía rojo (INK 2 en el BASIC). Ahora
+  va en azul INK 1 BRIGHT; `es_pared` lo reconoce por glifo +
+  atributo y lo sigue tratando como pared, sin cambiar la
+  colisión ni convertir en pared el agua azul de otras
+  pantallas.
+- Binario 32.765 bytes (32768..65532, margen 3 bytes);
+  TAP 32.905 bytes.
+- Verificado `verify31.mjs` (JSSpeccy móvil 390x844, toque real
+  en JUGAR): tubo hasta y=23 y gota con minY=24 al nacer y al
+  reaparecer tras salpicar, caída y salpicadura en la fila 8;
+  enganche con 32 píxeles azules y 0 rojos. Capturas
+  gota-tubo-nace/cae/splash, gota-tubo-zoom y
+  enganche-azul(-zoom).
+- No subido a GitHub en esta ronda; enlace temporal pendiente
+  de regenerar al entregar.
+
+## Máquina de climatización sólida (12-12-2026)
+
+- Pantalla 9 para el jugador (índice 8, El Cuarto de Clima):
+  Esteban reportó que a veces Johnny se metía dentro de la
+  máquina azul. Causa: en el BASIC la máquina (filas 10-16,
+  columnas 26-31) se imprime con INK 1 BRIGHT y la colisión
+  solo mira INK 2; los espacios invisibles INK 2 de la línea
+  4875 dejan huecos laterales y, saltando desde la plataforma
+  invisible de la fila 9, Johnny caía dentro por la derecha.
+- Corrección solo de datos en el generador: el perímetro de la
+  máquina pasa a glifo blanco con PAPER 1/INK 2 BRIGHT (0x4a).
+  Se ve azul sólido igual, pero `es_pared` lo trata como pared
+  sin gastar código. Los detalles interiores (rejillas de las
+  filas 11, 13 y 15) quedan como el original. El agua azul de
+  otras pantallas no se toca y sigue sin ser pared; rayo verde,
+  interruptor (3,7) y salida (23,15) no cambian.
+- Binario 32.766 bytes (32768..65533, margen 2 bytes);
+  TAP 32.905 bytes.
+- Verificado `verify33.mjs` (JSSpeccy móvil 390x844, toque real
+  en JUGAR/TEST/9): la ruta que antes metía a Johnny dentro
+  (suelo -> plataforma central -> fila 9 -> salto a la derecha)
+  ahora lo deja encima de la máquina, y el salto contra el lado
+  izquierdo desde el suelo lo deja junto a ella; azul de la
+  máquina intacto (2.336 píxeles, sin silueta dentro) y rayo
+  verde continuo (144 píxeles). Capturas maquina-solida y
+  maquina-lado. BFS con la física y el mapa reales: interior
+  de la máquina inalcanzable (18.296 estados), encima,
+  interruptor y salida final alcanzables. La ruta guionizada
+  del interruptor en navegador no se verificó (temporización
+  frágil); su lógica no se tocó.
+- No subido a GitHub en esta ronda; enlace temporal pendiente
+  de regenerar al entregar.
+
+## Máquina de climatización pegada, sin halo invisible (12-12-2026)
+
+- Esteban: al montarse encima de la máquina Johnny quedaba
+  flotando y desde el suelo no podía llegar a tocarla. Causa:
+  los espacios invisibles INK 2 de la línea 4875 encima
+  (fila 9, columnas 26-29) y a la izquierda (columna 25, filas
+  10, 12 y 15) seguían haciendo de pared, y la caja de colisión
+  x+1..x+14 era más ancha que la silueta visible de Johnny
+  (x+3..x+12).
+- Retirados esos topes invisibles junto a la máquina; el
+  perímetro azul sólido sigue impidiendo entrar. Caja de
+  colisión y detección de suelo alineadas a x+3..x+12, para
+  que Johnny se pegue a paredes y máquina sin hueco de
+  píxeles transparentes ni suelo invisible lateral.
+- Para caber en 64K, `musica_on` se inicializa en datos
+  (`db 1`) en vez de en el arranque. Binario 32.763 bytes
+  (32768..65530, margen 5 bytes); TAP 32.905 bytes.
+- Verificado `verify34.mjs` (JSSpeccy móvil 390x844, toque real
+  en JUGAR/TEST/9): encima de la máquina pies maxY=79 frente a
+  máquina y=80, hueco 0 px; en el suelo empujando contra el
+  lado maxX=207 frente a máquina x=208, hueco 0 px; azul
+  intacto (2.336 píxeles), sin silueta dentro y rayo verde
+  continuo (144 píxeles). BFS con física y mapa reales:
+  14.755 estados, encima alcanzable, interior inalcanzable y
+  máximo en suelo x=195 (visible hasta 207). Capturas
+  maquina-encima-pegado y maquina-lado-pegado.
+- No subido a GitHub en esta ronda; enlace temporal pendiente
+  de regenerar al entregar.
+
+## Final pantalla 9: tocar la máquina en el suelo (12-12-2026)
+
+- Esteban: «al tocar la maquina en el suelo es cuando se
+  gana». El BASIC original sí exige un requisito previo: la
+  línea 8170 activa el interruptor (b=1) en la celda (3,7) y
+  la 8172 solo va al final (9000) si b=1 y Johnny llega a la
+  celda (23,15), junto al tope invisible de la máquina.
+- Causa del comportamiento anterior en píxel: había dos
+  disparadores heredados de celdas, una caja en (184,120) de
+  8x8 que podía ganar antes de tocar la máquina e incluso en
+  el aire, y la celda (23,15) en `enemigo6`.
+- Ahora hay un solo disparador, comprobado cada tick en
+  `colisiones_enemigos_pixel`: interruptor activado, Johnny
+  en el suelo (`en_suelo`, jpy=120) y pegado a la máquina
+  (jpx>=195; visible hasta 207, máquina x=208). Encima de la
+  máquina no gana y sin interruptor tampoco; el requisito
+  del interruptor se conserva por fidelidad al original.
+- Binario 32.743 bytes (32768..65510, margen 25 bytes);
+  TAP 32.905 bytes.
+- Verificado `verify35.mjs` (JSSpeccy móvil 390x844, toque
+  real en JUGAR/TEST/9, control por posición): sin
+  interruptor, encima (maxY=79) y en suelo pegado
+  (maxX=206/207, maxY=135) no gana y la máquina sigue
+  intacta (2.336 píxeles azules); con interruptor activado
+  (indicador qr verde, 54 píxeles) encima no gana, y al
+  bajar y tocarla en el suelo sale el final original
+  completo, con «AUMETAR» incluido. Capturas
+  maquina-suelo-sin-interruptor, maquina-encima-no-gana y
+  maquina-final. La verificación usa modo test para llegar;
+  en partida normal el láser y el termómetro siguen
+  matando igual.
+- No subido a GitHub en esta ronda; enlace temporal pendiente
+  de regenerar al entregar.
