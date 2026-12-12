@@ -497,17 +497,29 @@ for _name, _ancho in (("spr_enemigo4a", 1), ("spr_enemigo4b", 1),
     _bitmaps = [glyph_bytes(248, c) for c in sprite248[_name]]
     masc_enemigos[_name + "_masc"] = mascara_de(_bitmaps, _ancho, 1)
 
-def map_rows(scr, r0, r1):
+def map_rows(scr, r0, r1, preparar_fondo=False):
     out = []
     for r in range(r0, r1):
         for c in range(32):
             bitmap, attr = scr.cells[r][c]
+            if preparar_fondo and not any(bitmap):
+                ink = attr & 7
+                paper = (attr >> 3) & 7
+                # Fondo realmente vacío: INK amarillo invisible sobre
+                # PAPER negro. Johnny no pinta atributos al dibujarse,
+                # así se ve amarillo sobre el fondo y nunca tiñe los
+                # píxeles de una pared/objeto con el que comparta celda.
+                # Se conservan las paredes invisibles INK 2 (colisión)
+                # y las celdas con PAPER de color (vagones, etc.).
+                if paper == 0 and not (attr & 0x80) and ink != 2:
+                    attr = 6
             out.append((gid(bitmap), attr))
     return out
 
 map_data = {}
 for pant in range(9):
-    map_data[f"mapa_pant{pant}"] = map_rows(maps[f"pant{pant}"], 0, 19)
+    map_data[f"mapa_pant{pant}"] = map_rows(
+        maps[f"pant{pant}"], 0, 19, preparar_fondo=True)
 map_data["mapa_titulo"] = map_rows(maps["titulo"], 0, 22)
 map_data["mapa_hud"] = map_rows(maps["hud"], 19, 22)
 map_data["mapa_final"] = map_rows(maps["final"], 0, 22)

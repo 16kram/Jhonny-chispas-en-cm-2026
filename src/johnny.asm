@@ -19,7 +19,8 @@
         device zxspectrum48
         org 32768
 
-MUS_SLICE_JUEGO equ 2       ; rodaja de melodía en partida (10 ms); con redibujo+lógica el tick cabe en 2 frames
+MUS_SLICE_JUEGO equ 1       ; rodaja de melodía en partida (10 ms); con 20 ms el tick se iba a 3 frames y el juego iba más lento con música ON
+FRAMES_ROM equ 23672        ; contador de frames de la interrupción de vídeo IM1 (50 Hz)
 PASO_FRAMES equ 2               ; frames entre ticks (25 ticks/s); enemigos/temperatura cada 3 ticks
 
 inicio:
@@ -195,6 +196,20 @@ es_pared:
         scf
         ret
 
+; B=fila C=columna -> Z=1 si es fondo vacío preparado (glifo
+; blanco, INK 6/PAPER 0). Solo ahí pueden pintar atributo los
+; enemigos: sobre pared u objeto conservan el atributo del mapa
+; y no tiñen sus píxeles. Conserva BC.
+celda_fondo_vacio:
+        call celda_mapa
+        ld a,(hl)
+        cp GLIFO_BLANCO
+        ret nz
+        inc hl
+        ld a,(hl)
+        cp 6
+        ret
+
 ; Redibuja una celda desde mapa_ram: B=fila C=columna. Conserva BC.
 redibujar_celda:
         call celda_mapa
@@ -237,7 +252,21 @@ borrar_zona:
 
 ; Dibuja sprite XOR (OVER 1 del BASIC):
 ; HL=lista de glifos, B=fila C=columna D=ancho E=alto A=atributo
+; La variante _fondo solo pinta el atributo en celdas de fondo
+; vacío del mapa (explosión/flecha en partida), para no teñir
+; paredes ni objetos que compartan celda.
+dibujar_sprite_fondo:
+        push af
+        ld a,1
+        ld (spr_attr_solo_fondo),a
+        pop af
+        jr dibujar_sprite_comun
 dibujar_sprite:
+        push af
+        xor a
+        ld (spr_attr_solo_fondo),a
+        pop af
+dibujar_sprite_comun:
         ld (spr_ptr),hl
         ld (spr_attr),a
         ld a,b
@@ -263,8 +292,19 @@ dibujar_sprite:
         ld (spr_ptr),hl
         ld (spr_glifo),a
         call dir_pantalla       ; HL=bitmap DE=atributo
+        ld a,(spr_attr_solo_fondo)
+        or a
+        jr z,.ds_attr
+        push hl                 ; HL=bitmap: celda_fondo_vacio lo pisa
+        push de                 ; (sin esto flecha/rayos se XOR-eaban
+        call celda_fondo_vacio  ; sobre mapa_ram y no salían)
+        pop de
+        pop hl
+        jr nz,.ds_bitmap
+.ds_attr:
         ld a,(spr_attr)
         ld (de),a
+.ds_bitmap:
         push hl
         ld a,(spr_glifo)
         ld h,0
@@ -345,12 +385,6 @@ dir_linea_pixel:
 ; Sin máscara: XOR (OVER 1). Con máscara (DE=lista de glifos
 ; máscara paralela): sólido, pantalla=(pantalla AND NOT máscara)
 ; OR sprite, el fondo no se ve a través del muñeco.
-dibujar_sprite_pixel_masc:
-        ld (pspr_masc_ptr),ix
-        push af                 ; A=atributo, no pisarlo
-        ld a,1 : ld (pspr_con_masc),a
-        pop af
-        jp dsp_comun_pixel
 dibujar_sprite_pixel:
         push af
         xor a : ld (pspr_con_masc),a
@@ -362,14 +396,28 @@ dibujar_sprite_pixel:
 ; E=alto(celdas), A=attr. Solo copiar pares sprite,máscara por
 ; línea, sin desplazar en tiempo real: el redibujo tras el HALT
 ; de sincronismo cabe antes de que el haz llegue a los sprites.
+; Variante sin atributos para Johnny: el fondo vacío ya lleva
+; INK 6 en el mapa y las paredes INK 2, así Johnny se ve amarillo
+; sobre el fondo sin teñir jamás los píxeles de pared/objeto de
+; su celda (la parte que solape pared tomará el rojo de esta).
+dibujar_sprite_ps_sin_attr:
+        push af
+        ld a,1
+        ld (pspr_sin_attr),a
+        pop af
+        jr dibujar_sprite_ps_comun
 dibujar_sprite_ps:
+        push af
+        xor a
+        ld (pspr_sin_attr),a
+        pop af
+dibujar_sprite_ps_comun:
         ld (pspr_ptr),hl
         ld (pspr_attr),a
         ld a,b : ld (pspr_y),a
         ld a,c : ld (pspr_x),a
         ld a,d : ld (pspr_ancho),a
         ld a,e : ld (pspr_alto),a
-        call dsp_atributos
         ; DE = puntero a los datos del desplazamiento x&7:
         ; paso = alto*8 líneas * (ancho+1) bytes * 2
         ld a,(pspr_alto) : add a,a : add a,a : add a,a
@@ -393,6 +441,9 @@ dibujar_sprite_ps:
         djnz .ps_desplaza
 .ps_ptr_ok:
         ex de,hl                ; DE = datos
+        ld a,(pspr_sin_attr)
+        or a
+        call z,dsp_atributos_ps ; enemigos: attr con máscara y fondo vacío
         ; bytes a dibujar por línea: ancho+1 (ancho si x&7=0),
         ; recortados al borde derecho
         ld a,(pspr_bytes) : ld b,a
@@ -460,7 +511,7 @@ dsp_comun_pixel:
         ld a,d : ld (pspr_ancho),a
         ld a,e : ld (pspr_alto),a
         call dsp_atributos
-        jr dsp_bitmap_lento
+        jp dsp_bitmap_lento
 ; Atributos de las celdas cubiertas por el sprite píxel
 dsp_atributos:
         ld a,(pspr_y) : srl a : srl a : srl a : ld (pspr_fila),a
@@ -477,6 +528,8 @@ dsp_atributos:
         ld a,(pspr_col) : cp 32 : jr nc,.dsp_attr_sig
         ld a,(pspr_fila) : ld b,a
         ld a,(pspr_col) : ld c,a
+        call celda_fondo_vacio
+        jr nz,.dsp_attr_sig     ; pared/objeto: no teñirlo
         call dir_pantalla       ; DE=atributo
         ld a,(pspr_attr) : ld (de),a
 .dsp_attr_sig:
@@ -486,6 +539,110 @@ dsp_atributos:
         ld hl,pspr_fila : inc (hl)
         ld hl,pspr_cuenta : dec (hl)
         jr nz,.dsp_attr_fila
+        ret
+
+; Atributos de un sprite pre-desplazado: DE=datos del
+; desplazamiento elegido. Solo se pinta el atributo en las
+; celdas donde la MÁSCARA tiene algún píxel en esa posición Y
+; el fondo del mapa está vacío: un enemigo tampoco tiñe ya los
+; píxeles de pared/objeto con los que comparta celda (esa parte
+; del enemigo toma el color del fondo). Johnny ni siquiera pasa
+; por aquí: no pinta atributos. Conserva DE.
+; Por fila de celdas se recorren sus líneas una sola vez,
+; acumulando la ocupación por columna (pspr_ocup_cols), para
+; que el redibujo tras el HALT siga cabiendo en el frame.
+dsp_atributos_ps:
+        ld (pspr_attr_ptr),de
+        ld a,(pspr_y) : srl a : srl a : srl a : ld (pspr_fila),a
+        ld a,(pspr_alto) : ld (pspr_cuenta),a
+        ld a,(pspr_y) : and 7 : jr z,.dap_filas
+        ld hl,pspr_cuenta : inc (hl)
+.dap_filas:
+        xor a : ld (pspr_cy),a
+.dap_fila:
+        ; columnas cubiertas y acumuladores a cero
+        ld a,(pspr_ancho) : ld (pspr_cuenta2),a
+        ld a,(pspr_x) : and 7 : jr z,.dap_cols_ok
+        ld hl,pspr_cuenta2 : inc (hl)
+.dap_cols_ok:
+        ld hl,pspr_ocup_cols
+        ld a,(pspr_cuenta2) : ld b,a
+.dap_cero:
+        ld (hl),0 : inc hl
+        djnz .dap_cero
+        ; líneas del sprite en esta fila de celdas:
+        ; ini=cy*8-(y&7) recortado a 0, fin=ini+8 recortado
+        ; a alto*8 (fin exclusivo)
+        ld a,(pspr_cy) : add a,a : add a,a : add a,a
+        ld b,a
+        ld a,(pspr_y) : and 7 : ld c,a
+        ld a,b : sub c
+        jr nc,.dap_ini_ok
+        xor a
+.dap_ini_ok:
+        ld (pspr_attr_ini),a
+        ld a,b : sub c : add a,8
+        ld b,a
+        ld a,(pspr_lineas) : cp b : jr c,.dap_fin_ok
+        ld a,b
+.dap_fin_ok:
+        ld (pspr_attr_fin),a
+        ; HL = datos + ini*(ancho+1)*2
+        ld hl,(pspr_attr_ptr)
+        ld a,(pspr_attr_ini) : or a : jr z,.dap_ptr_ok
+        ld b,a
+        ld a,(pspr_bytes) : add a,a : ld e,a : ld d,0
+.dap_ptr_linea:
+        add hl,de
+        djnz .dap_ptr_linea
+.dap_ptr_ok:
+        ld a,(pspr_attr_ini) : ld (pspr_linea),a
+.dap_linea:
+        ld a,(pspr_linea)
+        ld b,a
+        ld a,(pspr_attr_fin) : cp b : jr z,.dap_pinta
+        jr c,.dap_pinta
+        inc hl                  ; byte de máscara de la columna 0
+        push hl
+        ld de,pspr_ocup_cols
+        ld a,(pspr_cuenta2) : ld b,a
+.dap_byte:
+        ld a,(de) : or (hl) : ld (de),a
+        inc de : inc hl : inc hl
+        djnz .dap_byte
+        pop hl
+        ; siguiente línea: +(ancho+1)*2
+        ld a,(pspr_bytes) : add a,a
+        ld e,a : ld d,0
+        add hl,de
+        ld a,(pspr_linea) : inc a : ld (pspr_linea),a
+        jp .dap_linea
+.dap_pinta:
+        ld a,(pspr_x) : srl a : srl a : srl a : ld (pspr_col),a
+        xor a : ld (pspr_cx),a
+.dap_col:
+        ld a,(pspr_cx)
+        ld e,a : ld d,0
+        ld hl,pspr_ocup_cols : add hl,de
+        ld a,(hl) : or a : jr z,.dap_sig
+        ld a,(pspr_fila) : cp 24 : jr nc,.dap_sig
+        ld a,(pspr_col) : cp 32 : jr nc,.dap_sig
+        ld a,(pspr_fila) : ld b,a
+        ld a,(pspr_col) : ld c,a
+        call celda_fondo_vacio
+        jr nz,.dap_sig          ; pared/objeto: no teñirlo
+        call dir_pantalla       ; DE=atributo
+        ld a,(pspr_attr) : ld (de),a
+.dap_sig:
+        ld hl,pspr_cx : inc (hl)
+        ld hl,pspr_col : inc (hl)
+        ld a,(pspr_cx)
+        ld hl,pspr_cuenta2 : cp (hl) : jp nz,.dap_col
+        ld hl,pspr_cy : inc (hl)
+        ld hl,pspr_fila : inc (hl)
+        ld hl,pspr_cuenta : dec (hl)
+        jp nz,.dap_fila
+        ld de,(pspr_attr_ptr)
         ret
 dsp_bitmap_lento:
         ; bitmap: por celda del sprite, 8 líneas desplazadas
@@ -764,11 +921,18 @@ pitido:
 pitido_corto:
         ld hl,528
         ld de,12
-        jr pitido
+        call pitido
+        jr pitido_compensa_frame
 pitido_bombilla:
         ld hl,388
         ld de,20
-        jr pitido
+        call pitido
+pitido_compensa_frame:
+        ; ~15-19 ms con DI: suele perderse 1 pulso de IRQ;
+        ; compensar el ancla para no retrasar el tempo
+        ld hl,musica_frames_prev
+        dec (hl)
+        ret
 pitido_puerta:
         ld hl,634
         ld de,30
@@ -786,7 +950,14 @@ pitido_alarma:
         call pitido
         ld hl,264
         ld de,32
-        jr pitido
+        call pitido
+        ; ~43 ms con DI: se pierden ~2 pulsos de interrupción y
+        ; FRAMES no avanza; compensar para que el tempo anclado
+        ; a frames no se retrase con cada aviso
+        ld hl,musica_frames_prev
+        dec (hl)
+        dec (hl)
+        ret
 
 ; Llamar tras actualizar la temperatura. Desde J>=17 (máximo
 ; >20) pita intermitente, cada vez más seguido al acercarse:
@@ -1000,22 +1171,89 @@ musica_espera_titulo:
         jp musica_paso
 
 ; Espera de partida: rodaja de melodía o espera de 1 frame.
-; El tick completo dura 2 frames (40 ms): esta espera/lógica y
-; luego HALT de sincronismo + redibujo justo tras la interrupción,
-; con el haz aún en el borde superior (ver paso_juego).
+; El tick dura 1, 2 o 3 frames según la carga de cada pantalla
+; (rodaja+lógica+redibujo frente al HALT de sincronismo de
+; paso_juego): pantalla 1/3 tick de 2 frames, pantalla 2/5 de
+; 1 frame, otras mixto. Con avance fijo de 40 ms/tick la
+; melodía iba al doble en las pantallas ligeras (nota de
+; 240 ms medida frente a 480 ms en la 1). Por eso la rodaja
+; no avanza la nota: el avance se difiere a
+; musica_avanzar_frames, tras el HALT, proporcional a los
+; frames reales de la interrupción de vídeo transcurridos.
 musica_espera_juego:
         xor a
         ld (musica_avance),a
         ld a,(musica_on)
         or a
         jr nz,.mej_musica
+        call musica_ancla_frames ; OFF: ancla al día para el ON
         ld b,1
         jp espera_frames
 .mej_musica:
-        ld a,4                  ; la nota avanza 40 ms por tick...
+        halt                    ; alinea con la IRQ de vídeo: la
+                                ; rodaja empieza justo tras el
+                                ; pulso y no lo contiene, así el
+                                ; BEEPER (DI) no se lo come y
+                                ; FRAMES cuenta todos los frames;
+                                ; tick nominal de 2 frames, como OFF
+        ld a,255                ; avance diferido a frames reales
         ld (musica_avance),a
-        ld a,MUS_SLICE_JUEGO    ; ...aunque suenen 20 ms de rodaja
+        ld a,MUS_SLICE_JUEGO    ; suenan 10 ms de rodaja por tick
+                                ; (con 20 ms, rodaja+lógica+redibujo
+                                ; pasaban de 2 frames y con música ON
+                                ; el juego iba a ~56 px/s frente a
+                                ; ~74 px/s en OFF; medido en emulador)
         jp musica_paso
+
+; Avance de la melodía de partida anclado a la interrupción de
+; vídeo: se llama tras el HALT de paso_juego, cuando FRAMES ya
+; contó el frame actual. Avanza 2 unidades de 10 ms por frame
+; real (20 ms) transcurrido desde el tick anterior, así la
+; negra dura 480 ms en todas las pantallas dure el tick 1, 2 o
+; 3 frames. La rodaja BEEPER de 10 ms empieza tras el redibujo
+; (justo tras la IRQ) y no suele contener el siguiente pulso,
+; así que FRAMES no pierde frames por el DI de la rodaja.
+musica_avanzar_frames:
+        ld a,(FRAMES_ROM)
+        ld b,a
+        ld hl,musica_frames_prev
+        sub (hl)                ; frames desde el tick anterior
+        ld (hl),b
+        ret z
+        cp 9
+        jr c,.maf_ok
+        ld a,8                  ; tope: pausas/muertes no saltan notas
+.maf_ok:
+        add a,a                 ; 2 unidades de 10 ms por frame
+        ld b,a                  ; B = avance pendiente
+        ld a,(musica_on)
+        or a
+        ret z
+        ld a,(musica_contexto)
+        dec a
+        ret nz                  ; solo melodía de partida
+.maf_resta:
+        ld a,(musica_restan)
+        cp b
+        jr z,musica_cargar_nota ; nota agotada justo
+        jr nc,.maf_guarda       ; restan > avance
+        ld c,a                  ; avance -= restan y nota siguiente
+        ld a,b
+        sub c
+        ld b,a
+        call musica_cargar_nota ; conserva B
+        jr .maf_resta
+.maf_guarda:
+        sub b
+        ld (musica_restan),a
+        ret
+
+; Reinicia el ancla de frames (entrada en partida, cambio de
+; pantalla, respawn): el primer tick no hereda frames viejos.
+musica_ancla_frames:
+        ld a,(FRAMES_ROM)
+        ld (musica_frames_prev),a
+        ret
 
 ; Espera del modo atracción: rodaja de 40 ms o 1 frame.
 ; La vuelta completa dura ~40 ms (2 frames) suene o no: con
@@ -1075,6 +1313,9 @@ musica_paso:
         call pitido             ; BEEPER ROM + borde negro
         jr .mp_avanza
 .mp_silencio:
+        ld a,(musica_avance)
+        cp 255
+        ret z                   ; partida: respiro sin HALT extra
         ld a,(musica_slice)
         srl a                   ; frames de 20 ms
         or a
@@ -1085,6 +1326,8 @@ musica_paso:
         call espera_frames
 .mp_avanza:
         ld a,(musica_avance)
+        cp 255
+        ret z                   ; partida: avanza por frames reales
         or a
         jr nz,.mp_avanza_ok
         ld a,(musica_slice)
@@ -1112,6 +1355,7 @@ tecla_enter_toggle:
         ld a,(musica_on)
         xor 1
         ld (musica_on),a
+        call musica_ancla_frames ; el ON no hereda frames del OFF
         ld a,1
         ret
 .tet_suelta:
@@ -1125,8 +1369,6 @@ txt_pulse_tecla: db "PULSE UNA TECLA PARA EMPEZAR",0
 txt_musica_on:  db "MUSICA ON ",0
 txt_musica_off: db "MUSICA OFF",0
 txt_musica_blank: db "          ",0
-txt_musica_juego_on:  db "MUSICA ON ",0
-txt_musica_juego_off: db "MUSICA OFF",0
 
 ; Mensaje breve de música (fila 20): solo se ve unos segundos
 ; tras pulsar ENTER (musica_msg_cont>0); sin indicador fijo en
@@ -1151,9 +1393,9 @@ dibujar_estado_musica:
 dibujar_estado_musica_juego:
         ld a,(musica_on)
         or a
-        ld hl,txt_musica_juego_off
+        ld hl,txt_musica_off
         jr z,.demj_dibuja
-        ld hl,txt_musica_juego_on
+        ld hl,txt_musica_on
 .demj_dibuja:
         ld b,21
         ld c,22
@@ -1616,7 +1858,6 @@ spr_rayos_der: db GLIFO_RAYO_DER,GLIFO_RAYO_DER,GLIFO_RAYO_DER
 txt_espacios: db "   ",0
 txt_test_on:  db "T:TEST ON ",0
 txt_test_off: db "T:TEST OFF",0
-txt_test_blank: db "          ",0
 
 ; Indicador del modo test en el título (fila 21): TEST ON visible
 ; mientras está activo; TEST OFF solo breve tras pulsar T para
@@ -1627,7 +1868,7 @@ dibujar_estado_test:
         jr nz,.det_on
         ld a,(test_msg_cont)
         or a
-        ld hl,txt_test_blank
+        ld hl,txt_musica_blank
         jr z,.det_dibuja
         ld hl,txt_test_off
         jr .det_dibuja
@@ -1663,6 +1904,7 @@ tabla_mapas:
 partida:
         call borde_negro
         call musica_poner_juego
+        call musica_ancla_frames
         call cargar_pantalla
 .pa_bucle:
         call musica_espera_juego
@@ -2266,6 +2508,7 @@ paso_juego:
 .pj_temp_mata:
         ld a,1 : ld (muerto),a
         halt                    ; sincronismo: redibujo tras la IRQ
+        call musica_avanzar_frames
         jp redibujar_sprites
 .pj_logica:
         call enemigo1
@@ -2289,6 +2532,7 @@ paso_juego:
         ; que el redibujo caía a mitad de barrido y se veían los
         ; sprites borrados/parciales: parpadeo al moverse.
         halt
+        call musica_avanzar_frames ; tempo por frames reales de vídeo
         call parpadeo_bombillas ; parpadeo al encenderse, sincronizado
         call parpadeo_termometro
         ld a,(temp_sucia)
@@ -2306,23 +2550,6 @@ alternar_frame:
         ld (cframe),a
         ret
 
-; Carry=1 si bajo Johnny (jy+2, jx y jx+1) no hay pared
-suelo_libre:
-        ld a,(jy)
-        add a,2
-        ld b,a
-        ld a,(jx)
-        ld c,a
-        call es_pared
-        jr c,.sl_no
-        inc c
-        call es_pared
-        jr c,.sl_no
-        scf
-        ret
-.sl_no:
-        or a
-        ret
 
 ; Parpadeo al encenderse: al recogerla parpadea tres veces
 ; (encendida/apagada) y luego queda fija en INK 6 BRIGHT.
@@ -2462,7 +2689,7 @@ recoger_bombilla:
         cp b
         jr nz,.rb_fin
         jr c,.rb_fin            ; puntos<bl (no debería pasar)
-        ; abrir puerta: celdas (puy..puy+2, pux) en blanco INK 1
+        ; abrir puerta: celdas (puy..puy+2, pux) fondo vacío INK 6
         ld a,1
         ld (puerta_abierta),a
         ld a,(puy)
@@ -2477,7 +2704,7 @@ recoger_bombilla:
         call celda_mapa
         ld (hl),GLIFO_BLANCO
         inc hl
-        ld (hl),1
+        ld (hl),6               ; Johnny amarillo al cruzar, sin pintar attr
         pop bc
         call redibujar_celda
         pop de
@@ -2852,7 +3079,7 @@ dibujar_johnny_pixel:
         ld d,2
         ld e,2
         ld a,6
-        jp dibujar_sprite_ps
+        jp dibujar_sprite_ps_sin_attr
 
 ; Redibujo sincronizado (llamar justo tras HALT): cada sprite se
 ; borra y se dibuja seguido, Johnny primero, para que ninguno
@@ -3178,7 +3405,7 @@ dibujar_e3:
         ld d,2
         ld e,1
         ld a,4
-        call dibujar_sprite
+        call dibujar_sprite_fondo
         ld hl,spr_explosion_der
         ld a,(e3_f)
         ld b,a
@@ -3188,7 +3415,7 @@ dibujar_e3:
         ld d,2
         ld e,1
         ld a,4
-        jp dibujar_sprite
+        jp dibujar_sprite_fondo
 
 ; Flecha de salida: al abrirse la puerta (columna 31) aparece una
 ; flecha amarilla brillante a su izquierda, en la fila central de
@@ -3223,7 +3450,7 @@ dibujar_flecha:
         ld d,2
         ld e,1
         ld a,0x46               ; INK 6 BRIGHT 1 (amarillo)
-        jp dibujar_sprite
+        jp dibujar_sprite_fondo
 
 ; ---------------------------------------------------------------------
 ; Muerte, fin de juego y final (rutinas 3000, 8500 y 9000)
@@ -3309,9 +3536,12 @@ muerte:
         jp titulo
 .mu_attr:
         push bc
+        call celda_fondo_vacio
+        jr nz,.mu_attr_fin      ; pared/objeto: no teñirlo ni al morir
         call dir_pantalla
         ld a,(attr_tmp2)
         ld (de),a
+.mu_attr_fin:
         pop bc
         ret
 
@@ -3399,6 +3629,7 @@ spr_ancho:  ds 1
 spr_alto:   ds 1
 spr_cuenta: ds 1
 spr_glifo:  ds 1
+spr_attr_solo_fondo: ds 1
 txt_ptr:    ds 2
 txt_attr:   ds 1
 txt_fila:   ds 1
@@ -3417,6 +3648,7 @@ musica_restan: ds 1
 musica_slice: ds 1
 musica_avance: ds 1
 musica_atract_fase: ds 1
+musica_frames_prev: ds 1        ; último FRAMES visto (ancla tempo)
 scroll_pos: ds 2
 scroll_fase: ds 1
 scroll_linea: ds 1
@@ -3426,7 +3658,6 @@ musica_msg_cont: ds 1
 titulo_frame: ds 1
 laser_sprite: ds 2
 laser_sprite1: ds 2
-laser_masc: ds 2
 gota_masc: ds 2
 temp_sucia: ds 1
 temp_linea: ds 1
@@ -3494,7 +3725,12 @@ pspr_masc_byte: ds 1
 pspr_lineas: ds 1
 pspr_bytes:  ds 1
 pspr_dib_bytes: ds 1
+pspr_attr_ptr: ds 2
+pspr_attr_ini: ds 1
+pspr_attr_fin: ds 1
+pspr_ocup_cols: ds 10
 pspr_scr:    ds 2
+pspr_sin_attr: ds 1
 prev_e1_px: ds 1
 prev_e2_py: ds 1
 prev_e4_py: ds 1

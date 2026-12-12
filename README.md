@@ -79,9 +79,9 @@ moverse.
 - La bombilla recogida queda encendida en amarillo brillante
   (INK 6 BRIGHT) y suma una sola vez; al encenderse parpadea
   tres veces y luego queda fija.
-- Con máscara el sprite es sólido; el atributo sigue siendo por
-  celda (INK 6 en Johnny), así que al cruzar tiles de otro color
-  puede haber choque de atributos en las celdas cubiertas.
+- Con máscara el sprite es sólido; Johnny no pinta atributos y
+  el fondo vacío lleva INK 6, así que no tiñe paredes/objetos,
+  aunque la parte que comparta celda con ellos toma su color.
 - Colisión con inset de 1-2 px: Johnny puede solapar visualmente
   1-2 px un tile sólido.
 - Pitidos aproximados con BEEPER de la ROM; teclas 1-9 extra.
@@ -466,3 +466,97 @@ cada pantalla ~4 s reales, contando frames de interrupción
 - Retirados el jingle de comienzo y la melodía de fin de juego a petición de Esteban: comienzo y fin vuelven al comportamiento anterior.
 - Se mantienen tempo de atracción igual al título, sin sonido de gota en menú/muestra/fin y música OFF en silencio.
 - Causa de la corrupción de la captura: el binario con jingles acababa a ~16 bytes de la pila en 0xFF00 y las llamadas/interrupciones pisaban `mapa_ram`. Pila movida a 32768, en RAM libre bajo el código.
+
+## Johnny sin halo de atributo (12-12-2026)
+
+- Esteban: Johnny manchaba de amarillo las paredes, como si
+  tuviera espacios a los lados, arriba y abajo. Causa:
+  `dsp_atributos` pintaba el atributo de toda la caja del
+  sprite (2x2 celdas, más fila/columna extra si no estaba
+  alineado), aunque esas celdas no tuvieran píxeles suyos.
+- Nueva `dsp_atributos_ps` para sprites pre-desplazados:
+  recorre las líneas de cada fila de celdas acumulando la
+  ocupación de la máscara por columna y solo pinta el atributo
+  en celdas con píxeles de la máscara en esa posición exacta.
+  Vale para Johnny y para los enemigos pre-desplazados
+  (cucaracha, gota, enemigos 4/5 y láser). El fondo se sigue
+  restaurando al borrar la zona vieja. En una celda compartida
+  con pared el choque de atributo del Spectrum es inevitable,
+  pero ya no hay halo en celdas vacías alrededor.
+- Verificado `verify26.mjs` (JSSpeccy móvil 390x844, toque real
+  en JUGAR, comparando con el HTML anterior): tras moverse a
+  la derecha el componente amarillo es de 62 píxeles (Johnny
+  exacto) frente a 81 antes con fondo teñido fusionado;
+  salto, aterrizaje, vuelta a la izquierda sin restos y
+  música del título OK. Capturas atributo-antes/despues,
+  atributo-despues-pared y atributo-antes-despues-zoom.
+- Binario 32.649 bytes (32768..65416); TAP 32.905 bytes.
+  No subido a GitHub en esta ronda.
+
+## Johnny no mancha las paredes (12-12-2026)
+
+- Esteban seguía viendo píxeles de pared amarillos en las celdas
+  compartidas con Johnny. Solución clásica de Spectrum: Johnny
+  ya no pinta atributos al dibujarse
+  (`dibujar_sprite_ps_sin_attr`). El generador prepara las celdas
+  realmente vacías del mapa con INK 6/PAPER 0 invisible, así
+  Johnny se ve amarillo sobre el fondo; las paredes conservan
+  INK 2 y ningún píxel suyo se vuelve amarillo. Se conservan las
+  paredes invisibles INK 2 y las celdas con PAPER de color
+  (vagones); la puerta abierta queda como fondo vacío INK 6.
+- Compromiso visual inevitable: la parte de Johnny que comparta
+  celda con una pared u objeto toma el color de esa celda (rojo
+  junto a ladrillos), porque el atributo sigue siendo por celda.
+- Los enemigos, la salpicadura, la explosión, la flecha y la
+  animación de muerte solo pintan atributo en celdas de fondo
+  vacío (`celda_fondo_vacio`), así tampoco tiñen paredes/objetos.
+- Binario 32.725 bytes (32768..65492); TAP 32.905 bytes.
+- Verificado `verify27.mjs` (JSSpeccy móvil 390x844, toque real
+  en JUGAR): pegado a la pared izquierda de El Vestuario, 0
+  píxeles amarillos en la columna de pared y 137 píxeles rojos
+  de ladrillo; Johnny amarillo sobre el fondo (62 píxeles al
+  inicio y en Nave, Cloaca, Oficina y Clima), movimiento, salto,
+  aterrizaje sin restos y música del título OK. Capturas
+  pared-sin-mancha(-zoom) y sin-mancha-nave/cloaca/oficina/clima.
+- No subido a GitHub en esta ronda.
+
+## Flecha/rayos y velocidad música (12-12-2026)
+
+- Corregida la regresión que ocultaba la flecha de salida y los
+  rayos de los armarios tras el cambio de atributos sin mancha
+  (HL pisado en `dibujar_sprite_comun`).
+- Misma velocidad de juego con música ON y OFF: rodaja de
+  melodía de partida de 10 ms con avance de 40 ms/tick
+  (ON ~71 px/s, OFF ~73 px/s medidos; antes ~56 frente a ~74).
+- Verificado con `verify28.mjs` (flecha 42 píxeles, rayos
+  verdes 60 on/0 off, rayo de clima continuo, pared sin mancha)
+  y `verify29.mjs` (velocidad ON≈OFF, melodía sonando).
+
+## Tempo de partida anclado a la interrupción de vídeo (12-12-2026)
+
+- Esteban: pantalla 1 perfecta, pantalla 2 la música más
+  rápida y en otras a veces acelera/ralentiza; sugirió usar la
+  interrupción de vídeo para ajustar el sonido. Reproducido:
+  nota de 480 ms en pantallas 1/3, 240 ms en 2/5 (tick de
+  1 frame, música al doble) y mixto en la 9. Causa: avance
+  fijo de 40 ms/tick con tick de 1, 2 o 3 frames según la
+  carga de cada pantalla.
+- Ahora la rodaja de partida no avanza la nota: tras el HALT
+  de `paso_juego`, `musica_avanzar_frames` avanza 2 unidades
+  de 10 ms por frame real transcurrido según FRAMES (23672,
+  interrupción IM1 de 50 Hz). HALT de alineación antes de la
+  rodaja para que el BEEPER (DI) no se coma el pulso; tick
+  nominal de 2 frames como en OFF. Pitidos largos de partida
+  (gota, bombilla, alarma) compensan los pulsos perdidos.
+- Para caber en 64K se retiraron código muerto
+  (`suelo_libre`, entrada `dibujar_sprite_pixel_masc`,
+  `laser_masc`) y textos duplicados. Binario 32.752 bytes
+  (32768..65519); TAP 32.905 bytes.
+- Verificado `verify30.mjs`: mediana de nota 440-480 ms en
+  pantallas 1, 2, 3, 5 y 9, quieto y moviéndose (antes
+  240-480); título a su tempo. `verify29.mjs`: velocidad
+  ON = OFF = 73,1 px/s en pantalla 1. Atracción (build
+  temporal scroll corto): corchea ~300 ms como el título y
+  OFF en silencio. `verify28.mjs`: flecha, rayos y pared sin
+  mancha intactos.
+- No subido a GitHub en esta ronda.
