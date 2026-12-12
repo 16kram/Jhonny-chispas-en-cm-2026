@@ -21,7 +21,7 @@ carácter a carácter como el BASIC; esta se mueve **píxel a píxel**.
 ## Controles
 
 - **O** izquierda, **P** derecha, **Q** saltar.
-- En el título, cualquier tecla empieza; **1-9** empiezan en esa
+- En el título, cualquier tecla empieza; **CAPS SHIFT+1-9** empiezan en esa
   pantalla (extra de la conversión, para practicar).
 - **T** en el título: modo test invencible ON/OFF.
 
@@ -46,12 +46,17 @@ requiere JSSpeccy en `../johnny-chispas/emu`.
   px/tick y gravedad +1 cada 2 ticks (máx. caída 6), movimiento
   vertical de 1 en 1 con resolución de suelo/techo. Animación de
   piernas cada 3 ticks de movimiento.
-- Sprite 16x16 XOR desplazado por píxel (`dibujar_sprite_pixel`):
-  cada línea del glifo se reparte entre dos bytes de pantalla según
-  `x & 7`; atributos de las celdas cubiertas en INK 6. El fondo se
-  restaura redibujando las celdas del tilemap que ocupaba la
-  posición anterior; Johnny se redibuja justo tras borrar su zona
-  para minimizar parpadeo.
+- Sprites con máscara desplazados por píxel
+  (`dibujar_sprite_pixel_masc`): Johnny, cucaracha (original, sin
+  animar), gota al caer, enemigos 4 y 5 y láser se dibujan
+  sólidos, pantalla=(pantalla AND NOT máscara) OR sprite, con
+  máscara de silueta rellena por fila generada desde los UDGs.
+  El fondo no se ve a través del muñeco. Orden anti-parpadeo:
+  se dibuja la posición nueva antes de borrar la vieja y se
+  redibuja al final del tick (Johnny encima de los enemigos);
+  si Johnny no se mueve ni cambia de frame no se borra. La
+  salpicadura de puntos y la explosión de los cuadros siguen en
+  XOR (parpadeo buscado en los rayos).
 - Enemigos 1 (patrulla), 2 (caída), 4 (cloaca) y 5 (oficina):
   posición píxel que persigue su celda lógica a máx. 3 px/tick, con
   colisión AABB píxel contra Johnny. Explosión, láser e interruptor
@@ -60,13 +65,23 @@ requiere JSSpeccy en `../johnny-chispas/emu`.
   temperatura, HUD, vidas, muerte, fin de juego y final como en la
   versión CM. Las 9 pantallas y gráficos son los originales.
 
+## Sincronismo con el barrido
+
+El redibujo de sprites se concentra justo tras la interrupción
+de frame (HALT), con el haz en el borde superior, y los sprites
+con máscara van pre-desplazados para los 8 desplazamientos
+horizontales (`dibujar_sprite_ps`), así el borrado/redibujo cabe
+antes de que el haz llegue a la zona de juego y no parpadean al
+moverse.
+
 ## Diferencias y limitaciones
 
 - La bombilla recogida queda encendida en amarillo brillante
-  (INK 6 BRIGHT) y suma una sola vez; de vez en cuando una
-  encendida parpadea como con un falso contacto.
-- Sin máscara: sprite XOR (OVER 1) sobre el fondo, como el BASIC;
-  al cruzar tiles puede verse el fondo a través del sprite.
+  (INK 6 BRIGHT) y suma una sola vez; al encenderse parpadea
+  tres veces y luego queda fija.
+- Con máscara el sprite es sólido; el atributo sigue siendo por
+  celda (INK 6 en Johnny), así que al cruzar tiles de otro color
+  puede haber choque de atributos en las celdas cubiertas.
 - Colisión con inset de 1-2 px: Johnny puede solapar visualmente
   1-2 px un tile sólido.
 - Pitidos aproximados con BEEPER de la ROM; teclas 1-9 extra.
@@ -193,7 +208,7 @@ salpicadura de la gota bien visible al tocar el suelo.
 - **Aviso de termómetro**: desde J>=17 (máximo >20) doble
   pitido agudo intermitente, cada vez más seguido al acercarse
   (J=17 cada 16 pasos, 18 cada 10, 19 cada 6, 20 cada 3) y
-  termómetro en FLASH. Es un efecto: suena aunque la música
+  termómetro alternando rojo/amarillo sin FLASH. Es un efecto: suena aunque la música
   esté OFF; ENTER solo controla las melodías.
 - Verificado con `verify5.mjs` (Chrome headless móvil 390x844,
   píxel y CM): toggle música título ON/OFF, vagones con bogies
@@ -312,3 +327,102 @@ cada pantalla ~4 s reales, contando frames de interrupción
   música del título ~33.700-34.100 muestras no nulas en 2 s.
   Capturas bombilla-encendida, bombilla-parpadeo y
   bombilla-encendida-puerta.
+
+## Máscaras anti-parpadeo (12-12-2026)
+
+- Esteban: el muñeco parpadeaba mucho con XOR; después pidió lo
+  mismo para la cucaracha y los demás enemigos.
+- Máscaras de silueta generadas en `datos/generar_datos.py`
+  (relleno entre primer y último píxel de cada fila) para los 4
+  frames de Johnny, cucaracha original sin animar, gota al caer,
+  enemigos 4 y 5 y láser. Salpicadura de puntos y explosión en
+  XOR como antes.
+- Orden: posición nueva dibujada antes de borrar la vieja,
+  redibujo final tras enemigos, Johnny encima; sin borrado si
+  Johnny está quieto en el mismo frame.
+- Verificado verify16.mjs (Johnny: inicio n=62 amarillo, quieto
+  estable, P mueve, O vuelve sin restos, música ~33.700
+  muestras/2 s) y verify17.mjs (pantallas 0, contadores, oficina
+  y clima en modo test: Johnny amarillo presente, cucaracha
+  magenta, enemigo 5 verde, láser verde, música OK). Capturas
+  mascara-inicio/derecha/izquierda/zoom y mascara-pant0/
+  contadores/oficina/clima.
+
+## Bogies corregidos al original (12-12-2026)
+
+- Esteban detectó que las ruedas diferían de su captura original.
+  Causa: en el BASIC el bogie es `"9;=?"/":\#201\@"`; el byte
+  201 es el token `<>`, que la ROM imprime como dos celdas
+  (`<` y `>` con charset 248, la W/muelle central). El generador
+  lo trataba como un solo glifo y el bogie salía estrecho y
+  desplazado. Corregido en `datos/generar_datos.py`: `\#201`
+  se expande a `<`+`>`. Bogie resultante: cuna verde con W
+  central, idéntico a la captura original.
+
+## Título píxel a píxel y CAPS SHIFT (12-12-2026)
+
+- Rótulo desplazable píxel a píxel (1 px por vuelta de ~20 ms,
+  ~45 px/s), mismo texto y rayos a ambos lados.
+- Sin indicador fijo de música en título ni en modo atracción:
+  al pulsar ENTER/botón MÚSICA sale `MUSICA ON/OFF` unos 2 s y
+  desaparece; ENTER también alterna la música en atracción sin
+  salir al título.
+- Test y pantallas con CAPS SHIFT: CAPS SHIFT+T = test ON/OFF,
+  CAPS SHIFT+1-9 = empezar en esa pantalla. T o dígitos solos
+  empiezan la partida como tecla normal. Botones táctiles TEST
+  y 1-9 equivalen a CAPS SHIFT+tecla.
+- Verificado con `verify19.mjs` en JSSpeccy móvil (píxel y CM).
+
+## Música OFF en atracción (12-12-2026)
+
+- Corregido: con la música en OFF, las pantallas de muestra
+  (modo atracción) ya no suenan. Causa: `musica_espera_atract`
+  en OFF hacía HALT y caía en la rodaja de melodía (faltaba
+  RET); el pitido al mostrar cada pantalla también sonaba.
+- Verificado con `verify20.mjs` (audio medido, píxel y CM):
+  atracción OFF = 0 muestras en 5 s, cruzando cambio de
+  pantalla; ON vuelve a sonar; mensaje breve sin indicador fijo.
+
+## Atracción 2,5 s, texto inferior, termómetro y rótulo (12-12-2026)
+
+- Modo atracción: 62 vueltas, ~2,5 s reales por pantalla
+  (antes 100, ~4 s), con «PULSE UNA TECLA PARA EMPEZAR» abajo
+  en fila 21, INK 6.
+- Termómetro ~1,5x más rápido (incremento A*256/2, antes /3):
+  pantalla 0 (A=0,1) ~61 s -> ~42 s al máximo; Los Contadores
+  (A=0,3) ~21 s -> ~15 s.
+- Rótulo: «...TEMPERATURA... - MUSICA ON/OFF PULSA ENTER -
+  PULSE UNA TECLA PARA COMENZAR...» (363 caracteres).
+- Verificación `verify21.mjs`: atracción 2,48-2,65 s/pantalla,
+  texto inferior visible, termómetro +4 px en 10 s en pantalla
+  0, música ON suena y OFF silencio en atracción.
+
+## Bombilla parpadea al encenderse y termómetro de color (12-12-2026)
+
+- Esteban: en vez de parpadeo ocasional de las encendidas, al
+  tocar una bombilla y encenderse parpadea unas tres veces y
+  luego queda fija amarilla. Cola de hasta 4 huecos
+  (`bomb_parp_slots`): recoger otra mientras una parpadea no la
+  interrumpe ni bloquea el juego; suma una sola vez y puerta/
+  flecha al completar igual que antes.
+- Termómetro cerca del máximo (J>=17): todo él (4 celdas del
+  HUD y columna) alterna rojo <-> amarillo brillante cambiando
+  atributos, sin FLASH; aviso sonoro como antes.
+- Verificado `verify22.mjs` (JSSpeccy móvil 390x844, píxel y
+  CM): bombilla (13,6) 3 apagados y 3 reencendidos medidos con
+  rAF (1000 ms píxel, 733 ms CM), queda fija 34 píxeles
+  amarillos, sin parpadeo ocasional en 7 s (mín=máx=34),
+  puntos suma una vez, flecha bl=1 42 píxeles; termómetro en
+  Los Contadores alterna rojo/amarillo (4 cambios medidos).
+  Capturas bombilla-parpadea-on/off, bombilla-fija,
+  termometro-amarillo y termometro-parpadeo en your_files.
+- No subido a GitHub en esta ronda.
+
+## Rayo verde pantalla 9 (12-12-2026)
+
+- La última celda del láser del Cuarto de Clima salía en
+  puntos junto a la esfera derecha: reusaba datos
+  pre-desplazados de 2 celdas con ancho 1. Ahora usa
+  variantes de 1 celda (`spr_peligro_a1/b1_ps`) y el rayo
+  es continuo entre esferas como el original
+  "lnlnlnlnl"/"momomomom". Verificado con `verify23.mjs`.

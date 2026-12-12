@@ -46,7 +46,16 @@ def decode_str(s):
                 out.append(144 + ord(n) - 97); i += 2
             elif n == "#":
                 m = re.match(r"#(\d+)", s[i + 1:])
-                out.append(int(m.group(1))); i += 2 + len(m.group(1))
+                code = int(m.group(1))
+                # Token BASIC impreso: la ROM lo expande a su texto.
+                # 201 = "<>", las dos celdas centrales del bogie
+                # (":\#201\@" = ":", "<", ">", "@"); tratarlo como
+                # un solo glifo estrechaba/desplazaba las ruedas.
+                if code == 201:
+                    out.extend([ord("<"), ord(">")])
+                else:
+                    out.append(code)
+                i += 2 + len(m.group(1))
             elif n == "*":
                 out.append(127); i += 2
             elif n == "\\":
@@ -255,7 +264,7 @@ maps["final"] = scr
 
 # texto scroll del título: original línea 910 + añadido aprobado por
 # Esteban (12-12-2026): ©2026 VERSION EN CODIGO MAQUINA tras
-# PETABYTE SOFTWARE y - MUSICA ENTER antes de PULSE UNA TECLA
+# PETABYTE SOFTWARE y - MUSICA ON/OFF PULSA ENTER antes de PULSE UNA TECLA
 # (texto exacto pedido por Esteban).
 # En Spectrum © es \* (código 127); separador " - " compatible
 # con la fuente del juego. Se conserva el relleno de espacios
@@ -266,10 +275,10 @@ scroll = bytes(decode_str(
     "AYUDA A JOHNNY CHISPAS A SUSTITUIR TODAS LAS BOMBILLAS FUNDIDAS "
     "E INTENTA LLEGAR AL CUARTO DE MAQUINAS PARA REPARAR EL SISTEMA "
     "DE CLIMATIZACION... SORTEA LOS ENEMIGOS Y VIGILA LA "
-    "TEMPERATURA... - MUSICA ENTER - PULSE UNA TECLA PARA COMENZAR..."
+    "TEMPERATURA... - MUSICA ON/OFF PULSA ENTER - PULSE UNA TECLA PARA COMENZAR..."
     "                    "))
 print("scroll:", len(scroll), scroll[:60])
-assert len(scroll) == 350, len(scroll)  # fin en johnny.asm: 350-22=328
+assert len(scroll) == 363, len(scroll)  # fin en johnny.asm: 363-22=341
 
 
 # Bogies/ruedas de los vagones: dibujo ORIGINAL del BASIC
@@ -434,6 +443,60 @@ for _name, _bitmaps in sprite_custom2.items():
     extra[_name] = [gid(b) for b in _bitmaps]
 sprite_custom.update(sprite_custom2)
 
+# ---------- máscaras de Johnny (sprite sólido, sin XOR) ----------
+# Silueta rellena por fila: entre el primer y el último píxel de
+# cada fila de 16 px todo es cuerpo, así el fondo no se ve a
+# través del muñeco (ojo, huecos del torso) y no parpadea como
+# con el OVER 1 del BASIC. Se emite una lista de glifos máscara
+# paralela a cada frame de Johnny.
+masc_johnny = {}
+for _name in ("spr_johnny_der0", "spr_johnny_der1",
+              "spr_johnny_izq0", "spr_johnny_izq1"):
+    _codes = sprite_defs[_name]
+    _gs = [glyph_bytes(251, c) for c in _codes]
+    _mask_cells = []
+    for _cy in range(2):
+        _cell = [bytearray(8), bytearray(8)]
+        for _r in range(8):
+            _bits = [(_gs[_cy * 2 + _cx][_r] >> (7 - _x)) & 1
+                     for _cx in range(2) for _x in range(8)]
+            _on = [i for i, b in enumerate(_bits) if b]
+            if _on:
+                for _i in range(min(_on), max(_on) + 1):
+                    _cell[_i // 8][_r] |= 0x80 >> (_i % 8)
+        _mask_cells += [bytes(_cell[0]), bytes(_cell[1])]
+    masc_johnny[_name + "_masc"] = [gid(b) for b in _mask_cells]
+
+# Máscaras de enemigos móviles píxel: cucaracha (original, sin
+# animar), gota al caer (la salpicadura de puntos sigue en XOR),
+# enemigos 4 y 5 y láser. Misma silueta rellena por fila.
+def mascara_de(bitmaps, ancho, alto):
+    cells = []
+    for cy in range(alto):
+        cell = [bytearray(8) for _ in range(ancho)]
+        for r in range(8):
+            bits = [(bitmaps[cy * ancho + cx][r] >> (7 - x)) & 1
+                    for cx in range(ancho) for x in range(8)]
+            on = [i for i, b in enumerate(bits) if b]
+            if on:
+                for i in range(min(on), max(on) + 1):
+                    cell[i // 8][r] |= 0x80 >> (i % 8)
+        cells += [bytes(c) for c in cell]
+    return [gid(b) for b in cells]
+
+masc_enemigos = {
+    "spr_cuca_izq0_masc": mascara_de(sprite_custom2["spr_cuca_izq0"], 2, 1),
+    "spr_cuca_der0_masc": mascara_de(sprite_custom2["spr_cuca_der0"], 2, 1),
+    "spr_gota0_masc": mascara_de(sprite_custom["spr_gota0"], 1, 1),
+    "spr_gota1_masc": mascara_de(sprite_custom["spr_gota1"], 1, 1),
+    "spr_gota2_masc": mascara_de(sprite_custom["spr_gota2"], 1, 1),
+}
+for _name, _ancho in (("spr_enemigo4a", 1), ("spr_enemigo4b", 1),
+                      ("spr_enemigo5a", 2), ("spr_enemigo5b", 2),
+                      ("spr_peligro_a", 2), ("spr_peligro_b", 2)):
+    _bitmaps = [glyph_bytes(248, c) for c in sprite248[_name]]
+    masc_enemigos[_name + "_masc"] = mascara_de(_bitmaps, _ancho, 1)
+
 def map_rows(scr, r0, r1):
     out = []
     for r in range(r0, r1):
@@ -476,6 +539,75 @@ parts.append("")
 parts.append("; ---- sprites: listas de índices de glifo ----")
 for name in list(sprite_defs) + list(sprite248) + list(sprite_custom) + ["txt_fin"]:
     parts.append(f"{name}: db " + ",".join(str(i) for i in extra[name]))
+parts.append("; máscaras de silueta de Johnny (paralelas a sus frames)")
+for name, ids in masc_johnny.items():
+    parts.append(f"{name}: db " + ",".join(str(i) for i in ids))
+parts.append("; máscaras de enemigos móviles píxel")
+for name, ids in masc_enemigos.items():
+    parts.append(f"{name}: db " + ",".join(str(i) for i in ids))
+parts.append("")
+
+# Sprites con máscara PRE-DESPLAZADOS para los 8 desplazamientos
+# horizontales: por desplazamiento, por línea, por byte (ancho+1
+# bytes) pares sprite,máscara. Dibujar así es copiar bytes sin
+# desplazar en tiempo real, mucho más rápido: el redibujo tras el
+# HALT de sincronismo cabe antes de que el haz llegue a los
+# sprites y no parpadean al moverse.
+def preshift_bitmaps(bitmaps, mask_bitmaps, ancho, alto):
+    # filas de píxeles como enteros de ancho*8 bits
+    def filas(bms):
+        out = []
+        for cy in range(alto):
+            for r in range(8):
+                v = 0
+                for cx in range(ancho):
+                    v = (v << 8) | bms[cy * ancho + cx][r]
+                out.append(v)
+        return out
+    spr, msk = filas(bitmaps), filas(mask_bitmaps)
+    total_bits = (ancho + 1) * 8
+    data = []
+    for shift in range(8):
+        for i in range(alto * 8):
+            sv = spr[i] << (8 - shift) if shift else spr[i] << 8
+            mv = msk[i] << (8 - shift) if shift else msk[i] << 8
+            for b in range(ancho + 1):
+                desp = total_bits - 8 * (b + 1)
+                data.append((sv >> desp) & 0xFF)
+                data.append((mv >> desp) & 0xFF)
+    return data
+
+preshift_defs = []
+for _name in ("spr_johnny_der0", "spr_johnny_der1",
+              "spr_johnny_izq0", "spr_johnny_izq1"):
+    preshift_defs.append((_name, [glyph_bytes(251, c) for c in sprite_defs[_name]],
+                          [glyphs[i] for i in masc_johnny[_name + "_masc"]], 2, 2))
+for _name in ("spr_cuca_izq0", "spr_cuca_der0"):
+    preshift_defs.append((_name, sprite_custom2[_name],
+                          [glyphs[i] for i in masc_enemigos[_name + "_masc"]], 2, 1))
+for _name in ("spr_gota0", "spr_gota1", "spr_gota2"):
+    preshift_defs.append((_name, sprite_custom[_name],
+                          [glyphs[i] for i in masc_enemigos[_name + "_masc"]], 1, 1))
+for _name, _ancho in (("spr_enemigo4a", 1), ("spr_enemigo4b", 1),
+                      ("spr_enemigo5a", 2), ("spr_enemigo5b", 2),
+                      ("spr_peligro_a", 2), ("spr_peligro_b", 2)):
+    preshift_defs.append((_name, [glyph_bytes(248, c) for c in sprite248[_name]],
+                          [glyphs[i] for i in masc_enemigos[_name + "_masc"]], _ancho, 1))
+# Última celda del láser (columna 14): variante de 1 celda con el
+# primer glifo (l/m). Reusar los datos de 2 celdas con ancho 1
+# desalineaba el paso por línea y el rayo salía roto en puntos
+# junto a la esfera derecha, en vez de continuo como el original
+# ("lnlnlnlnl" / "momomomom", rutinas 8120/8130 del BASIC).
+for _name, _code in (("spr_peligro_a1", ord("l")),
+                     ("spr_peligro_b1", ord("m"))):
+    _bm = [glyph_bytes(248, _code)]
+    preshift_defs.append((_name, _bm,
+                          [glyphs[i] for i in mascara_de(_bm, 1, 1)], 1, 1))
+parts.append("; sprites con máscara pre-desplazados (8 desplazamientos,")
+parts.append("; por línea pares sprite,máscara de ancho+1 bytes)")
+for _name, _bms, _mbms, _ancho, _alto in preshift_defs:
+    parts.append(f"{_name}_ps:")
+    parts.append(db_bytes(preshift_bitmaps(_bms, _mbms, _ancho, _alto), 24))
 parts.append("")
 for name, cells in map_data.items():
     parts.append(f"; ---- {name}: {len(cells)//32} filas x 32, pares glifo,attr ----")
@@ -503,7 +635,7 @@ parts.append("params_pantallas:")
 for pant, v in enumerate(params):
     tipo_v = {2705: 0, 8000: 1, 8100: 2}[int(v.get("v", 2705))]
     row = [int(v["y"]), int(v["x"]), int(v["bl"]), int(v["puy"]), int(v["pux"]),
-           max(1, round(v.get("a", 0.1) * 256 / 3)),  # termómetro 3x más lento que la 1ª conversión
+           max(1, round(v.get("a", 0.1) * 256 / 2)),  # termómetro: /2 (antes /3, ~1,5x más rápido; pantalla 0 ~61 s -> ~42 s)
            int(v.get("e", 0)), int(v.get("q", 0)), int(v.get("w", 0)),
            int(v.get("iw", 0)), int(v.get("dw", 0)), int(v.get("z", 0)),
            int(v.get("e2", 0)), int(v.get("k", 0)), int(v.get("l", 0)),

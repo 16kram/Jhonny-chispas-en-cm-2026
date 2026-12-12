@@ -5,9 +5,9 @@
 ;
 ;  Carga en 32768, entrada en 32768 (RANDOMIZE USR 32768).
 ;  Controles: O izquierda, P derecha, Q saltar.
-;  En el título, teclas 1-9 empiezan en esa pantalla (extra de la
-;  conversión para practicar; cualquier otra tecla empieza en la 1ª).
-;  Tecla T en el título: modo TEST invencible ON/OFF (para probar
+;  En el título, CAPS SHIFT+1-9 empiezan en esa pantalla (extra
+;  para practicar; cualquier otra tecla empieza en la 1ª).
+;  CAPS SHIFT+T en el título: modo TEST invencible ON/OFF (para probar
 ;  pantallas sin que enemigos, agua ni temperatura quiten vidas).
 ;  ENTER (o botón MUSICA en el HTML): música ON/OFF en título
 ;  y partida. Melodía original en bucle, por defecto ON.
@@ -19,7 +19,7 @@
         device zxspectrum48
         org 32768
 
-MUS_SLICE_JUEGO equ 3       ; rodaja de melodía en partida (unidades de 10 ms)
+MUS_SLICE_JUEGO equ 2       ; rodaja de melodía en partida (10 ms); con redibujo+lógica el tick cabe en 2 frames
 PASO_FRAMES equ 2               ; frames entre ticks (25 ticks/s); enemigos/temperatura cada 3 ticks
 
 inicio:
@@ -57,70 +57,65 @@ cls:
         ldir
         ret
 
+; Tablas de dirección por fila de celdas (bitmap y atributos):
+; buscar en tabla es mucho más rápido que calcular, y el borrado
+; de zonas de sprites lo usa en cada tick tras el HALT.
+fila_bitmap:
+        dw 0x4000,0x4020,0x4040,0x4060,0x4080,0x40a0,0x40c0,0x40e0
+        dw 0x4800,0x4820,0x4840,0x4860,0x4880,0x48a0,0x48c0,0x48e0
+        dw 0x5000,0x5020,0x5040,0x5060,0x5080,0x50a0,0x50c0,0x50e0
+fila_attr:
+        dw 0x5800,0x5820,0x5840,0x5860,0x5880,0x58a0,0x58c0,0x58e0
+        dw 0x5900,0x5920,0x5940,0x5960,0x5980,0x59a0,0x59c0,0x59e0
+        dw 0x5a00,0x5a20,0x5a40,0x5a60,0x5a80,0x5aa0,0x5ac0,0x5ae0
+
 ; B=fila, C=columna -> HL=dirección bitmap, DE=dirección atributo
 ; Conserva BC.
 dir_pantalla:
-        ld a,b
-        and 0x18
-        or 0x40
-        ld h,a
-        ld a,b
-        and 7
-        add a,a
-        add a,a
-        add a,a
-        add a,a
-        add a,a                 ; (fila&7)*32
-        or c
-        ld l,a
-        push hl
         push bc
-        ld h,0
-        ld l,b
+        ld h,0 : ld l,b
         add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl               ; fila*32
-        ld de,22528
+        ld de,fila_bitmap
         add hl,de
-        ld e,c
-        ld d,0
+        ld a,(hl) : inc hl : ld h,(hl) : ld l,a
+        ld a,c : add a,l : ld l,a
+        push hl
+        ld h,0 : ld l,b
+        add hl,hl
+        ld de,fila_attr
         add hl,de
+        ld a,(hl) : inc hl : ld h,(hl) : ld l,a
+        ld a,c : add a,l : ld l,a
         ex de,hl                ; DE=atributo
-        pop bc
         pop hl                  ; HL=bitmap
+        pop bc
         ret
 
 ; Dibuja una celda: B=fila C=columna A=glifo E=atributo. Conserva BC.
 dibujar_celda:
-        ld (attr_tmp),a         ; guardamos glifo en attr_tmp+1 vía truco:
+        ld (attr_tmp),a
         ld a,e
         ld (attr_tmp2),a
-        ld a,(attr_tmp)
         push bc
-        ld h,0
-        ld l,a
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,glifos
-        add hl,de
-        push hl                 ; puntero al glifo
         call dir_pantalla       ; HL=bitmap DE=atributo
         ld a,(attr_tmp2)
         ld (de),a
-        pop de                  ; DE=puntero glifo
-        ld a,8
-.dc_bucle:
-        push af
-        ld a,(de)
-        ld (hl),a
-        inc de
-        inc h
-        pop af
-        dec a
-        jr nz,.dc_bucle
+        push hl
+        ld a,(attr_tmp)
+        ld h,0 : ld l,a
+        add hl,hl : add hl,hl : add hl,hl
+        ld de,glifos
+        add hl,de
+        ex de,hl                ; DE=glifo
+        pop hl                  ; HL=bitmap
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a : inc de : inc h
+        ld a,(de) : ld (hl),a
         pop bc
         ret
 
@@ -345,16 +340,129 @@ dir_linea_pixel:
         pop bc
         ret
 
-; Dibuja sprite XOR píxel a píxel:
+; Dibuja sprite píxel a píxel:
 ; HL=lista de glifos, B=ypix, C=xpix, D=ancho(celdas), E=alto, A=attr
+; Sin máscara: XOR (OVER 1). Con máscara (DE=lista de glifos
+; máscara paralela): sólido, pantalla=(pantalla AND NOT máscara)
+; OR sprite, el fondo no se ve a través del muñeco.
+dibujar_sprite_pixel_masc:
+        ld (pspr_masc_ptr),ix
+        push af                 ; A=atributo, no pisarlo
+        ld a,1 : ld (pspr_con_masc),a
+        pop af
+        jp dsp_comun_pixel
 dibujar_sprite_pixel:
+        push af
+        xor a : ld (pspr_con_masc),a
+        pop af
+        jp dsp_comun_pixel
+
+; Dibuja sprite con máscara PRE-DESPLAZADO (datos *_ps):
+; HL=base pre-desplazada, B=ypix, C=xpix, D=ancho(celdas),
+; E=alto(celdas), A=attr. Solo copiar pares sprite,máscara por
+; línea, sin desplazar en tiempo real: el redibujo tras el HALT
+; de sincronismo cabe antes de que el haz llegue a los sprites.
+dibujar_sprite_ps:
         ld (pspr_ptr),hl
         ld (pspr_attr),a
         ld a,b : ld (pspr_y),a
         ld a,c : ld (pspr_x),a
         ld a,d : ld (pspr_ancho),a
         ld a,e : ld (pspr_alto),a
-        ; atributos de las celdas cubiertas
+        call dsp_atributos
+        ; DE = puntero a los datos del desplazamiento x&7:
+        ; paso = alto*8 líneas * (ancho+1) bytes * 2
+        ld a,(pspr_alto) : add a,a : add a,a : add a,a
+        ld (pspr_lineas),a      ; líneas totales
+        ld b,a
+        ld a,(pspr_ancho) : inc a
+        ld (pspr_bytes),a       ; bytes por línea en los datos
+        ld e,a : ld d,0
+        ld hl,0
+.ps_paso:
+        add hl,de
+        djnz .ps_paso
+        add hl,hl               ; HL = paso por desplazamiento
+        ex de,hl                ; DE = paso
+        ld hl,(pspr_ptr)
+        ld a,(pspr_x) : and 7
+        jr z,.ps_ptr_ok
+        ld b,a
+.ps_desplaza:
+        add hl,de
+        djnz .ps_desplaza
+.ps_ptr_ok:
+        ex de,hl                ; DE = datos
+        ; bytes a dibujar por línea: ancho+1 (ancho si x&7=0),
+        ; recortados al borde derecho
+        ld a,(pspr_bytes) : ld b,a
+        ld a,(pspr_x) : and 7 : jr nz,.ps_bytes_ok
+        dec b
+.ps_bytes_ok:
+        ld a,(pspr_x) : srl a : srl a : srl a
+        ld c,a                  ; columna byte
+        ld a,32 : sub c
+        cp b : jr nc,.ps_bytes_fin
+        ld b,a
+.ps_bytes_fin:
+        ld a,b : ld (pspr_dib_bytes),a
+        ; dirección de la primera línea
+        ld a,(pspr_y)
+        cp 192 : ret nc
+        call dir_linea_pixel    ; HL=pantalla, C=columna
+        ld (pspr_scr),hl
+        ld a,(pspr_lineas) : ld (pspr_cuenta),a
+        ld a,(pspr_y) : ld (pspr_ypix),a
+.ps_linea:
+        ld a,(pspr_ypix) : cp 192 : jr nc,.ps_salta_linea
+        ld hl,(pspr_scr)
+        push hl
+        ld a,(pspr_dib_bytes) : ld b,a
+.ps_byte:
+        ld a,(de) : inc de : ld c,a     ; sprite
+        ld a,(de) : inc de              ; máscara
+        cpl
+        and (hl)
+        or c
+        ld (hl),a
+        inc hl
+        djnz .ps_byte
+        pop hl
+.ps_salta_linea:
+        ; avanzar datos los bytes no dibujados de esta línea
+        ld a,(pspr_bytes) : ld b,a
+        ld a,(pspr_dib_bytes) : sub b : neg
+        jr z,.ps_sig_linea
+        add a,a
+        ld c,a : ld b,0
+        ex de,hl
+        add hl,bc
+        ex de,hl
+.ps_sig_linea:
+        ; siguiente línea de pantalla: inc h y ajuste de tercio
+        ld hl,(pspr_scr)
+        inc h
+        ld a,h : and 7 : jr nz,.ps_linea_ok
+        ld a,l : add a,32 : ld l,a
+        jr c,.ps_linea_ok
+        ld a,h : sub 8 : ld h,a
+.ps_linea_ok:
+        ld (pspr_scr),hl
+        ld hl,pspr_ypix : inc (hl)
+        ld hl,pspr_cuenta : dec (hl)
+        jr nz,.ps_linea
+        ret
+dsp_comun_pixel:
+        ld (pspr_ptr),hl
+        ld (pspr_attr),a
+        ld a,b : ld (pspr_y),a
+        ld a,c : ld (pspr_x),a
+        ld a,d : ld (pspr_ancho),a
+        ld a,e : ld (pspr_alto),a
+        call dsp_atributos
+        jr dsp_bitmap_lento
+; Atributos de las celdas cubiertas por el sprite píxel
+dsp_atributos:
         ld a,(pspr_y) : srl a : srl a : srl a : ld (pspr_fila),a
         ld a,(pspr_alto) : ld (pspr_cuenta),a
         ld a,(pspr_y) : and 7 : jr z,.dsp_attr_fila
@@ -378,6 +486,8 @@ dibujar_sprite_pixel:
         ld hl,pspr_fila : inc (hl)
         ld hl,pspr_cuenta : dec (hl)
         jr nz,.dsp_attr_fila
+        ret
+dsp_bitmap_lento:
         ; bitmap: por celda del sprite, 8 líneas desplazadas
         xor a : ld (pspr_cy),a
 .dsp_celda_y:
@@ -390,12 +500,28 @@ dibujar_sprite_pixel:
         ld de,glifos
         add hl,de
         ld (pspr_glifo),hl
+        ld a,(pspr_con_masc) : or a : jr z,.dsp_sin_masc
+        ld hl,(pspr_masc_ptr)
+        ld a,(hl) : inc hl : ld (pspr_masc_ptr),hl
+        ld h,0 : ld l,a
+        add hl,hl : add hl,hl : add hl,hl
+        ld de,glifos
+        add hl,de
+        ld (pspr_masc_glifo),hl
+.dsp_sin_masc:
         xor a : ld (pspr_linea),a
 .dsp_linea:
         ld hl,(pspr_glifo)
         ld a,(pspr_linea) : ld e,a : ld d,0
         add hl,de
         ld a,(hl) : ld (pspr_byte),a
+        xor a : ld (pspr_masc_byte),a
+        ld a,(pspr_con_masc) : or a : jr z,.dsp_linea_y
+        ld hl,(pspr_masc_glifo)
+        ld a,(pspr_linea) : ld e,a : ld d,0
+        add hl,de
+        ld a,(hl) : ld (pspr_masc_byte),a
+.dsp_linea_y:
         ; y = pspr_y + cy*8 + linea ; columna byte = x/8 + cx
         ld a,(pspr_cy) : add a,a : add a,a : add a,a
         ld hl,pspr_y : add a,(hl)
@@ -411,17 +537,18 @@ dibujar_sprite_pixel:
         ld a,(pspr_x) : and 7 : ld (pspr_shift),a
         or a
         jr z,.dsp_sin_shift
-        ; primer byte: glifo >> shift
+        ; primer byte: glifo >> shift (B=sprite, C=máscara)
         ld a,(pspr_byte)
         ld b,a
+        ld a,(pspr_masc_byte)
+        ld c,a
         ld a,(pspr_shift) : ld e,a
 .dsp_shift1:
         srl b
+        srl c
         dec e
         jr nz,.dsp_shift1
-        ld a,b
-        xor (hl)
-        ld (hl),a
+        call dsp_aplicar_byte
         ; segundo byte: glifo << (8-shift), si cabe
         ld a,(pspr_x) : srl a : srl a : srl a
         ld e,a
@@ -429,21 +556,24 @@ dibujar_sprite_pixel:
         inc hl
         ld a,(pspr_byte)
         ld b,a
+        ld a,(pspr_masc_byte)
+        ld c,a
         ld a,8 : ld e,a
         ld a,(pspr_shift) : ld d,a
         ld a,e : sub d : ld e,a
 .dsp_shift2:
         sla b
+        sla c
         dec e
         jr nz,.dsp_shift2
-        ld a,b
-        xor (hl)
-        ld (hl),a
+        call dsp_aplicar_byte
         jr .dsp_sig_linea
 .dsp_sin_shift:
         ld a,(pspr_byte)
-        xor (hl)
-        ld (hl),a
+        ld b,a
+        ld a,(pspr_masc_byte)
+        ld c,a
+        call dsp_aplicar_byte
 .dsp_sig_linea:
         ld hl,pspr_linea : inc (hl)
         ld a,(pspr_linea) : cp 8 : jp c,.dsp_linea
@@ -451,6 +581,22 @@ dibujar_sprite_pixel:
         ld a,(pspr_cx) : ld b,a : ld a,(pspr_ancho) : cp b : jp nz,.dsp_celda_x
         ld hl,pspr_cy : inc (hl)
         ld a,(pspr_cy) : ld b,a : ld a,(pspr_alto) : cp b : jp nz,.dsp_celda_y
+        ret
+
+; Aplica un byte de sprite en (HL): B=sprite desplazado,
+; C=máscara desplazada. Con máscara: sólido; sin ella: XOR.
+dsp_aplicar_byte:
+        ld a,(pspr_con_masc) : or a : jr z,.dab_xor
+        ld a,c
+        cpl
+        and (hl)
+        or b
+        ld (hl),a
+        ret
+.dab_xor:
+        ld a,b
+        xor (hl)
+        ld (hl),a
         ret
 
 ; Imprime texto ASCII terminado en 0: HL=cadena B=fila C=columna A=attr
@@ -503,42 +649,62 @@ imprimir_codigo:
 ; A=1 si hay alguna tecla pulsada, A=0 si no
 tecla_pulsada:
         ld bc,0xfefe
-        call .fila
+        call tp_fila
         ret nz
+        jr tp_resto
+; Como tecla_pulsada pero ignorando CAPS SHIFT sola: en el título
+; CAPS SHIFT se pulsa antes que T o el dígito y no debe empezar
+; la partida por sí sola.
+tecla_pulsada_sin_caps:
+        ld bc,0xfefe            ; fila CAPS SHIFT-ZXCV
+        in a,(c)
+        and 0x1e                ; sin el bit0 (CAPS SHIFT)
+        cp 0x1e
+        jr nz,tp_si
+tp_resto:
         ld bc,0xfdfe
-        call .fila
+        call tp_fila
         ret nz
         ld bc,0xfbfe
-        call .fila
+        call tp_fila
         ret nz
         ld bc,0xf7fe
-        call .fila
+        call tp_fila
         ret nz
         ld bc,0xeffe
-        call .fila
+        call tp_fila
         ret nz
         ld bc,0xdffe
-        call .fila
+        call tp_fila
         ret nz
         ld bc,0xbffe
-        call .fila
+        call tp_fila
         ret nz
         ld bc,0x7ffe
-        call .fila
+        call tp_fila
         ret nz
         xor a
         ret
-.fila:
+tp_fila:
         in a,(c)
         and 0x1f
         cp 0x1f
-        jr z,.ninguna
+        jr z,tp_ninguna
+tp_si:
         ld a,1
         or a                    ; NZ
         ret
-.ninguna:
+tp_ninguna:
         xor a                   ; Z
         ret
+
+; A=1 si CAPS SHIFT está pulsada, A=0 si no
+tecla_caps:
+        ld bc,0xfefe
+        in a,(c)
+        bit 0,a
+        jr nz,tp_ninguna
+        jr tp_si
 
 ; Espera a que se suelten todas las teclas
 espera_soltar:
@@ -819,32 +985,44 @@ musica_cargar_nota:
 
 ; Espera del título: rodaja de melodía o espera de 5 frames
 musica_espera_titulo:
+        xor a
+        ld (musica_avance),a
         ld a,(musica_on)
         or a
         jr nz,.met_musica
-        ld b,5
+        ld b,1                  ; 1 frame: scroll píxel a píxel
         jp espera_frames
 .met_musica:
-        ld a,9                  ; rodaja de 90 ms
+        ld a,2                  ; rodaja de 20 ms: scroll píxel a píxel
         jp musica_paso
 
-; Espera de partida: rodaja de melodía o espera de PASO_FRAMES
+; Espera de partida: rodaja de melodía o espera de 1 frame.
+; El tick completo dura 2 frames (40 ms): esta espera/lógica y
+; luego HALT de sincronismo + redibujo justo tras la interrupción,
+; con el haz aún en el borde superior (ver paso_juego).
 musica_espera_juego:
+        xor a
+        ld (musica_avance),a
         ld a,(musica_on)
         or a
         jr nz,.mej_musica
-        ld b,PASO_FRAMES
+        ld b,1
         jp espera_frames
 .mej_musica:
-        ld a,MUS_SLICE_JUEGO
+        ld a,4                  ; la nota avanza 40 ms por tick...
+        ld (musica_avance),a
+        ld a,MUS_SLICE_JUEGO    ; ...aunque suenen 20 ms de rodaja
         jp musica_paso
 
 ; Espera del modo atracción: rodaja corta o 1 frame
 musica_espera_atract:
+        xor a
+        ld (musica_avance),a
         ld a,(musica_on)
         or a
         jr nz,.mea_musica
         halt                    ; sin música: 1 frame aquí y otro en el bucle
+        ret                     ; OFF: no caer en la rodaja de melodía
 .mea_musica:
         ld a,2                  ; rodaja de 20 ms
         jp musica_paso
@@ -880,9 +1058,14 @@ musica_paso:
         ld b,a
         call espera_frames
 .mp_avanza:
+        ld a,(musica_avance)
+        or a
+        jr nz,.mp_avanza_ok
+        ld a,(musica_slice)
+.mp_avanza_ok:
+        ld b,a                  ; B = avance
         ld a,(musica_restan)
-        ld hl,musica_slice
-        sub (hl)
+        sub b                   ; A = restan - avance
         jp z,musica_cargar_nota
         jp c,musica_cargar_nota
         ld (musica_restan),a
@@ -912,13 +1095,21 @@ tecla_enter_toggle:
         xor a
         ret
 
-txt_musica_on:  db "ENTER:MUSICA ON ",0
-txt_musica_off: db "ENTER:MUSICA OFF",0
+txt_pulse_tecla: db "PULSE UNA TECLA PARA EMPEZAR",0
+txt_musica_on:  db "MUSICA ON ",0
+txt_musica_off: db "MUSICA OFF",0
+txt_musica_blank: db "          ",0
 txt_musica_juego_on:  db "MUSICA ON ",0
 txt_musica_juego_off: db "MUSICA OFF",0
 
-; Indicador de música en el título (fila 20)
+; Mensaje breve de música (fila 20): solo se ve unos segundos
+; tras pulsar ENTER (musica_msg_cont>0); sin indicador fijo en
+; el título ni en el modo atracción.
 dibujar_estado_musica:
+        ld a,(musica_msg_cont)
+        or a
+        ld hl,txt_musica_blank
+        jr z,.dem_dibuja
         ld a,(musica_on)
         or a
         ld hl,txt_musica_off
@@ -926,7 +1117,7 @@ dibujar_estado_musica:
         ld hl,txt_musica_on
 .dem_dibuja:
         ld b,20
-        ld c,8
+        ld c,11
         ld a,5                  ; INK 5
         jp imprimir_texto
 
@@ -958,10 +1149,12 @@ titulo:
         ld hl,0
         ld (scroll_pos),hl
         xor a
+        ld (scroll_fase),a
         ld (titulo_frame),a
         ld (test_msg_cont),a
+        ld (musica_msg_cont),a
+        call scroll_dibujar_inicial
         call dibujar_estado_test
-        call dibujar_estado_musica
 .ti_bucle:
         ; mensaje TEST OFF breve: se borra al agotarse el contador
         ld a,(test_msg_cont)
@@ -972,16 +1165,32 @@ titulo:
         jr nz,.ti_sin_msg
         call dibujar_estado_test
 .ti_sin_msg:
+        ; mensaje MUSICA ON/OFF breve: se borra al agotarse
+        ld a,(musica_msg_cont)
+        or a
+        jr z,.ti_sin_mmsg
+        dec a
+        ld (musica_msg_cont),a
+        jr nz,.ti_sin_mmsg
+        call dibujar_estado_musica
+.ti_sin_mmsg:
         call musica_espera_titulo
         ; ¿ENTER? activa/desactiva la música sin empezar la partida
         call tecla_enter_toggle
         or a
         jr z,.ti_sin_enter
+        ld a,100                ; MUSICA ON/OFF visible ~2 s
+        ld (musica_msg_cont),a
         call dibujar_estado_musica
         call espera_soltar
         jp .ti_bucle
 .ti_sin_enter:
-        ; ¿tecla T? alterna modo test invencible
+        ; CAPS SHIFT+T: test; CAPS SHIFT+1-9: pantalla. Sin CAPS
+        ; SHIFT, T y los dígitos son teclas normales (empiezan).
+        call tecla_caps
+        or a
+        jr z,.ti_sin_caps
+        ; ¿CAPS SHIFT+T? alterna modo test invencible
         ld bc,0xfbfe            ; fila QWERT, bit4=T
         in a,(c)
         bit 4,a
@@ -991,7 +1200,7 @@ titulo:
         ld (test_mode),a
         or a
         jr nz,.ti_test_on
-        ld a,20                 ; TEST OFF visible ~2 s y desaparece
+        ld a,80                 ; TEST OFF visible ~2 s y desaparece
         ld (test_msg_cont),a
         jr .ti_test_dibuja
 .ti_test_on:
@@ -1003,16 +1212,16 @@ titulo:
         call espera_soltar
         jp .ti_bucle
 .ti_sin_t:
-        ; ¿tecla 1-9?
+        ; ¿CAPS SHIFT+1-9?
         call tecla_digito
         cp 255
-        jr z,.ti_sin_digito
+        jr z,.ti_scroll         ; solo CAPS SHIFT: esperar, no empezar
         ld (pant),a
         ld a,5                  ; 5 vidas
         ld (vidas),a
         jp partida
-.ti_sin_digito:
-        call tecla_pulsada
+.ti_sin_caps:
+        call tecla_pulsada_sin_caps
         or a
         jr z,.ti_scroll
         xor a
@@ -1021,44 +1230,18 @@ titulo:
         ld (vidas),a
         jp partida
 .ti_scroll:
-        ; dibuja 22 caracteres del scroll en fila 19, columna 5, INK 3
-        ld hl,(scroll_pos)
-        ld de,texto_scroll
-        add hl,de
-        ld (txt_ptr),hl
-        ld a,3
-        ld (txt_attr),a
-        ld a,19
-        ld (txt_fila),a
-        ld a,5
-        ld (txt_col),a
-        ld b,22
-.ti_scroll_col:
-        push bc
-        ld hl,(txt_ptr)
-        ld a,(hl)
-        or a
-        jr nz,.ti_scroll_char
-        ld a,32
-.ti_scroll_char:
-        inc hl
-        ld (txt_ptr),hl
-        call imprimir_codigo
-        ld hl,txt_col
-        inc (hl)
-        pop bc
-        djnz .ti_scroll_col
+        call scroll_paso_pixel  ; rótulo 1 píxel a la izquierda
         ; animación de Johnny en el título (frame 1 y 4 del BASIC)
         ld a,(titulo_frame)
         inc a
-        cp 7
+        cp 28
         jr c,.ti_frame_ok
         xor a
 .ti_frame_ok:
         ld (titulo_frame),a
-        cp 1
-        jp z,.ti_anim1
         cp 4
+        jp z,.ti_anim1
+        cp 16
         jp z,.ti_anim4
         jp .ti_avanza
 .ti_anim1:
@@ -1140,13 +1323,8 @@ titulo:
         ld a,4
         call imprimir_texto
 .ti_avanza:
-        ld a,(titulo_frame)
-        and 1
-        jp nz,.ti_bucle         ; scroll a mitad de ritmo que la animación
         ld hl,(scroll_pos)
-        inc hl
-        ld (scroll_pos),hl
-        ld de,328               ; fin del texto (350-22)
+        ld de,341               ; fin del texto (363-22)
         or a
         sbc hl,de
         jp c,.ti_bucle
@@ -1159,7 +1337,14 @@ titulo:
         ld a,19
         ld b,0
         call dibujar_mapa
-        call pitido_corto
+        ld hl,txt_pulse_tecla   ; abajo, fila 21
+        ld b,21
+        ld c,2
+        ld a,6                  ; INK 6
+        call imprimir_texto
+        ld a,(musica_on)
+        or a
+        call nz,pitido_corto    ; en OFF, atracción en silencio
         ; Espera contando frames reales (interrupción 50 Hz), no
         ; rodajas de melodía: antes 150 rodajas nominales de 20 ms
         ; se quedaban en ~2,5 s medidos y en el móvil pasaban aún
@@ -1168,15 +1353,36 @@ titulo:
         ; avanza a 50 Hz durante la melodía). Cada vuelta hace
         ; HALT hasta la siguiente interrupción y, como la rodaja
         ; BEEPER se come el pulso de interrupción, cada vuelta
-        ; dura ~2 frames (medido: 200 vueltas = 8 s). Con 100
-        ; vueltas son ~4 s reales por pantalla (un segundo más),
-        ; suene o no la música.
-        ld b,100
+        ; dura ~2 frames (medido: 200 vueltas = 8 s). Con 62
+        ; vueltas son ~2,5 s reales por pantalla (antes 100,
+        ; ~4 s; Esteban pidió un poco más pequeño), suene o no
+        ; la música.
+        xor a
+        ld (musica_msg_cont),a  ; sin indicador de música en atracción
+        ld b,62
 .ti_atract_espera:
         push bc
         call musica_espera_atract
         halt                    ; sincroniza con el frame (50 Hz)
-        call tecla_pulsada
+        ; mensaje MUSICA ON/OFF breve también en atracción
+        ld a,(musica_msg_cont)
+        or a
+        jr z,.tia_sin_mmsg
+        dec a
+        ld (musica_msg_cont),a
+        jr nz,.tia_sin_mmsg
+        call dibujar_estado_musica
+.tia_sin_mmsg:
+        ; ENTER en atracción: alterna música sin salir a título
+        call tecla_enter_toggle
+        or a
+        jr z,.tia_sin_enter
+        ld a,50                 ; ~2 s en vueltas de atracción
+        ld (musica_msg_cont),a
+        call dibujar_estado_musica
+        call espera_soltar
+.tia_sin_enter:
+        call tecla_pulsada_sin_caps
         pop bc
         or a
         jp nz,titulo
@@ -1187,6 +1393,144 @@ titulo:
         cp 9
         jr c,.ti_atract
         jp titulo
+
+
+; ---------------------------------------------------------------------
+; Rótulo píxel a píxel: ventana fila 19, columnas 5-26 (22 celdas).
+; Se dibuja alineado al entrar al título y luego cada vuelta del
+; bucle desplaza el bitmap 1 píxel a la izquierda insertando por
+; la derecha el bit que entra del siguiente carácter. Bucle de
+; ~20 ms (rodaja de melodía corta) => ~45 px/s, velocidad legible
+; similar a la de carácter a carácter (~5,5 caracteres/s).
+; ---------------------------------------------------------------------
+scroll_dibujar_inicial:
+        ld hl,(scroll_pos)
+        ld de,texto_scroll
+        add hl,de
+        ld (txt_ptr),hl
+        ld a,3
+        ld (txt_attr),a
+        ld a,19
+        ld (txt_fila),a
+        ld a,5
+        ld (txt_col),a
+        ld b,22
+.sdi_col:
+        push bc
+        ld hl,(txt_ptr)
+        ld a,(hl)
+        or a
+        jr nz,.sdi_char
+        ld a,32
+.sdi_char:
+        inc hl
+        ld (txt_ptr),hl
+        call imprimir_codigo
+        ld hl,txt_col
+        inc (hl)
+        pop bc
+        djnz .sdi_col
+        ret
+
+scroll_paso_pixel:
+        ; glifo del carácter que entra por la derecha (pos+22)
+        ld hl,(scroll_pos)
+        ld de,texto_scroll+22
+        add hl,de
+        ld a,(hl)
+        or a
+        jr nz,.spp_codigo
+        ld a,32
+.spp_codigo:
+        sub 32
+        ld e,a
+        ld d,0
+        ld hl,tabla_fuente
+        add hl,de
+        ld a,(hl)               ; glifo
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,glifos
+        add hl,de
+        ld (scroll_entra_ptr),hl
+        xor a
+        ld (scroll_linea),a
+.spp_linea:
+        ; bit que entra: bit (7-fase) de la línea del glifo
+        ld hl,(scroll_entra_ptr)
+        ld a,(scroll_linea)
+        ld e,a
+        ld d,0
+        add hl,de
+        ld a,(hl)
+        ld b,a
+        ld a,(scroll_fase)
+        inc a
+        ld c,a
+.spp_bit:
+        sla b
+        dec c
+        jr nz,.spp_bit
+        ld a,0
+        jr nc,.spp_bit_ok
+        inc a
+.spp_bit_ok:
+        ld (scroll_bit),a
+        ; dirección bitmap fila 19, columna 5, línea scroll_linea
+        ld b,19
+        ld c,5
+        call dir_pantalla       ; HL=bitmap
+        ld a,(scroll_linea)
+        add a,h
+        ld h,a
+        ; desplaza 22 bytes 1 píxel a la izquierda
+        ld b,21
+        ld a,(hl)
+.spp_byte:
+        inc hl
+        ld c,(hl)
+        ld d,a
+        sla d
+        bit 7,c
+        jr z,.spp_sin_carry
+        set 0,d
+.spp_sin_carry:
+        dec hl
+        ld (hl),d
+        inc hl
+        ld a,c
+        djnz .spp_byte
+        sla a
+        ld c,a
+        ld a,(scroll_bit)
+        or a
+        ld a,c
+        jr z,.spp_ultimo
+        set 0,a
+.spp_ultimo:
+        ld (hl),a
+        ld hl,scroll_linea
+        inc (hl)
+        ld a,(scroll_linea)
+        cp 8
+        jr nz,.spp_linea
+        ; avanza fase; cada 8 píxeles, un carácter
+        ld a,(scroll_fase)
+        inc a
+        cp 8
+        jr nz,.spp_fase
+        xor a
+        ld (scroll_fase),a
+        ld hl,(scroll_pos)
+        inc hl
+        ld (scroll_pos),hl
+        ret
+.spp_fase:
+        ld (scroll_fase),a
+        ret
 
 ; Borra zona del título redibujando desde mapa_titulo: B,C,D,E como borrar_zona
 borrar_zona_titulo:
@@ -1401,14 +1745,22 @@ cargar_pantalla:
         ld (e2_splash),a
         ld (temp_aviso_cont),a
         ld (parpadeo),a
-        ld (bomb_parp_fase),a
-        ld a,50
-        ld (bomb_parp_cont),a
+        ld hl,bomb_parp_slots   ; sin parpadeos al cargar pantalla
+        ld b,24
+.cp_bomb_parp:
+        ld (hl),a
+        inc hl
+        djnz .cp_bomb_parp
+        ld a,2
+        ld (temp_color),a
+        ld a,6
+        ld (temp_parp_cont),a
         ld hl,2*256             ; temperatura J=2 (punto fijo 8.8)
         ld (temp),hl
         ; posiciones píxel a píxel desde las celdas iniciales
         ld a,(jx) : add a,a : add a,a : add a,a : ld (jpx),a
         ld a,(jy) : add a,a : add a,a : add a,a : ld (jpy),a
+        ld a,255 : ld (prev_jframe),a
         xor a
         ld (vy),a : ld (grav_cont),a : ld (anim_cont),a
         ld (fase_enemigos),a
@@ -1495,6 +1847,40 @@ marcadores:
         ld e,7
         jp dibujar_celda
 
+; Cerca del máximo (J>=17) todo el termómetro parpadea cambiando
+; de color (rojo <-> amarillo brillante) en sus 4 celdas del HUD,
+; sin FLASH de atributo. El aviso sonoro sigue igual.
+parpadeo_termometro:
+        ld hl,(temp)
+        ld a,h
+        cp 17
+        jr c,.pt_frio
+        ld hl,temp_parp_cont
+        dec (hl)
+        ret nz
+        ld (hl),6
+        ld a,(temp_color)
+        cp 2
+        ld a,0x46
+        jr z,.pt_aplica
+        ld a,2
+.pt_aplica:
+        ld (temp_color),a
+        jr aplicar_color_termometro
+.pt_frio:
+        ld a,(temp_color)
+        cp 2
+        ret z
+        ld a,2
+        ld (temp_color),a
+aplicar_color_termometro:
+        ld a,(temp_color)
+        ld (0x5800+19*32+1),a
+        ld (0x5800+20*32+1),a
+        ld (0x5800+20*32+2),a
+        ld (0x5800+21*32+1),a
+        ret
+
 ; Termómetro: PLOT 12,J INK 2 del BASIC (línea 1140)
 dibujar_temperatura:
         ld hl,(temp)
@@ -1509,11 +1895,7 @@ dibujar_temperatura:
         ld b,a
         ld c,1                  ; x=12 -> columna 1
         call dir_pantalla       ; HL=bitmap DE=atributo
-        ld a,(temp+1)           ; J entero
-        cp 17
-        ld a,2                  ; INK 2 normal
-        jr c,.dt_attr
-        ld a,0xc2               ; casi al máximo: INK 2 FLASH
+        ld a,(temp_color)       ; rojo, o alternando cerca del máximo
 .dt_attr:
         ld (de),a
         ld a,(temp_linea)
@@ -1761,7 +2143,6 @@ colisiones_enemigos_pixel:
 ; ---------------------------------------------------------------------
 paso_juego:
         ld hl,parpadeo : inc (hl)   ; parpadeo rayos armarios
-        call parpadeo_bombillas
         ; guarda posiciones dibujadas para borrarlas al final, justo
         ; antes de redibujar (evita presentar un frame sin sprites)
         ld a,(jpx) : ld (prev_jpx),a
@@ -1841,7 +2222,7 @@ paso_juego:
         ld a,(temp_inc) : ld e,a : ld d,0
         add hl,de
         ld (temp),hl
-        call dibujar_temperatura
+        ld a,1 : ld (temp_sucia),a  ; se dibuja tras el HALT
         call aviso_temperatura  ; pitidos si casi al máximo
         ld hl,(temp)
         ld de,20*256+1
@@ -1856,8 +2237,8 @@ paso_juego:
         jr .pj_logica
 .pj_temp_mata:
         ld a,1 : ld (muerto),a
-        call borrar_sprites
-        jp dibujar_sprites
+        halt                    ; sincronismo: redibujo tras la IRQ
+        jp redibujar_sprites
 .pj_logica:
         call enemigo1
         call enemigo2
@@ -1870,8 +2251,25 @@ paso_juego:
 .pj_actualiza:
         call actualizar_enemigos_pixel
         call colisiones_enemigos_pixel
-        call borrar_sprites
-        jp dibujar_sprites
+        ; --- sincronismo con el barrido (como los juegos de la
+        ; época): la lógica ya calculó las posiciones nuevas sin
+        ; tocar pantalla; HALT espera la interrupción de frame y
+        ; todo el borrado/redibujo se concentra justo después, con
+        ; el haz aún en el borde superior, antes de que llegue a
+        ; la zona de juego. Antes el tick lo marcaba la rodaja
+        ; BEEPER de 30 ms (con DI, perdiendo pulsos de IRQ), así
+        ; que el redibujo caía a mitad de barrido y se veían los
+        ; sprites borrados/parciales: parpadeo al moverse.
+        halt
+        call parpadeo_bombillas ; parpadeo al encenderse, sincronizado
+        call parpadeo_termometro
+        ld a,(temp_sucia)
+        or a
+        jr z,.pj_redibuja
+        xor a : ld (temp_sucia),a
+        call dibujar_temperatura
+.pj_redibuja:
+        jp redibujar_sprites
 
 
 alternar_frame:
@@ -1898,127 +2296,102 @@ suelo_libre:
         or a
         ret
 
-; Parpadeo ocasional de una bombilla encendida (falso contacto):
-; cada ~3-5 s una bombilla encendida elegida al azar se apaga y
-; enciende unas veces. Solo cambia el atributo en mapa_ram; no
-; afecta a puntos, puerta ni colisiones.
+; Parpadeo al encenderse: al recogerla parpadea tres veces
+; (encendida/apagada) y luego queda fija en INK 6 BRIGHT.
+; Hasta 4 bombillas a la vez (huecos de 6 bytes: fase, cuenta,
+; fila, columna, puntero al atributo); recoger otra mientras una
+; parpadea no la interrumpe ni bloquea el juego.
+; Entrada iniciar: HL=puntero al atributo, B=fila, C=columna.
+iniciar_parpadeo_bombilla:
+        push bc
+        push hl
+        ld (hl),0x46            ; se enciende ya
+        ld de,bomb_parp_slots
+        ld a,4
+.ipb_busca:
+        push af
+        ld a,(de)
+        or a
+        jr z,.ipb_libre
+        ld hl,6
+        add hl,de
+        ex de,hl
+        pop af
+        dec a
+        jr nz,.ipb_busca
+        pop hl                  ; sin hueco: queda encendida fija
+        pop bc
+        ret
+.ipb_libre:
+        pop af
+        pop hl                  ; HL=atributo
+        pop bc                  ; B=fila C=columna
+        push bc
+        push hl
+        ex de,hl                ; HL=hueco, DE=atributo
+        ld (hl),6               ; 6 cambios: apaga/enciende x3
+        inc hl
+        ld (hl),3               ; ticks por fase
+        inc hl
+        ld (hl),b
+        inc hl
+        ld (hl),c
+        inc hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        pop hl
+        pop bc
+        ret
+
 parpadeo_bombillas:
-        ld a,(bomb_parp_fase)
-        or a
-        jr nz,.pb_activo
-        ld hl,bomb_parp_cont
-        dec (hl)
-        ret nz
-        ld a,(puntos)
-        or a
-        jr nz,.pb_elegir
-        ld a,25
-        ld (bomb_parp_cont),a
-        ret
-.pb_elegir:
-        ld a,r
-        ld b,a
-        ld a,(parpadeo)
-        xor b
-        ld (bomb_azar),a
-        ld c,a
-        ld a,(puntos)
-        ld b,a
-        ld a,c
-.pb_mod:
-        cp b
-        jr c,.pb_mod_ok
-        sub b
-        jr .pb_mod
-.pb_mod_ok:
-        ld (bomb_parp_obj),a
-        xor a
-        ld (bomb_parp_vistas),a
-        ld hl,mapa_ram
-        ld b,0
-.pb_fila:
-        ld c,0
-.pb_col:
+        ld hl,bomb_parp_slots
+        ld a,4
+.pb_hueco:
+        push af
+        push hl
         ld a,(hl)
-        cp GLIFO_BOMBILLA
-        jr nz,.pb_sig
+        or a
+        jr z,.pb_siguiente
         inc hl
-        ld a,(hl)
+        dec (hl)                ; cuenta de la fase
+        jr nz,.pb_siguiente
+        ld (hl),3
         dec hl
-        cp 0x46
-        jr nz,.pb_sig
-        ld a,(bomb_parp_vistas)
-        ld e,a
-        ld a,(bomb_parp_obj)
-        cp e
-        jr z,.pb_encontrada
-        inc e
-        ld a,e
-        ld (bomb_parp_vistas),a
-.pb_sig:
-        inc hl
-        inc hl
-        inc c
-        ld a,c
-        cp 32
-        jr nz,.pb_col
-        inc b
-        ld a,b
-        cp 19
-        jr nz,.pb_fila
-        ld a,25
-        ld (bomb_parp_cont),a
-        ret
-.pb_encontrada:
-        inc hl
-        ld (bomb_parp_ptr),hl
-        ld a,b
-        ld (bomb_parp_fila),a
-        ld a,c
-        ld (bomb_parp_col),a
-        ld a,6
-        ld (bomb_parp_fase),a
-        ld a,3
-        ld (bomb_parp_cont),a
-        xor a                   ; se apaga (INK 0)
-        jr .pb_aplica
-.pb_activo:
-        ld hl,bomb_parp_cont
-        dec (hl)
-        ret nz
-        ld hl,bomb_parp_fase
-        dec (hl)
+        dec (hl)                ; fase--
         ld a,(hl)
-        or a
-        jr z,.pb_fin
-        bit 0,a
-        jr nz,.pb_encender
-        ld a,3
-        ld (bomb_parp_cont),a
-        xor a
-        jr .pb_aplica
-.pb_encender:
-        ld a,3
-        ld (bomb_parp_cont),a
+        inc hl : inc hl         ; fila
+        ld b,(hl)
+        inc hl                  ; columna
+        ld c,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)               ; DE=atributo
+        push bc
+        push de
+        bit 0,a                 ; fase impar: apagar; par: encender
         ld a,0x46
-        jr .pb_aplica
-.pb_fin:
-        ld a,(bomb_azar)
-        and 63
-        add a,75
-        ld (bomb_parp_cont),a
-        ld a,0x46               ; queda encendida
+        jr z,.pb_aplica
+        xor a
 .pb_aplica:
-        ld hl,(bomb_parp_ptr)
+        ex de,hl
         ld (hl),a
-        ld a,(bomb_parp_fila)
-        ld b,a
-        ld a,(bomb_parp_col)
-        ld c,a
-        jp redibujar_celda
+        pop de
+        pop bc
+        call redibujar_celda
+.pb_siguiente:
+        pop hl
+        ld de,6
+        add hl,de
+        pop af
+        dec a
+        jr nz,.pb_hueco
+        ret
 
 ; Bombilla sobre la cabeza (líneas 1130 y 3500 del BASIC).
-; Al recogerla queda encendida en INK 6 BRIGHT y suma una sola vez:
+; Al recogerla parpadea 3 veces, queda encendida en INK 6
+; BRIGHT y suma una sola vez:
 ; la detección exige INK 1, así que pasar de nuevo no vuelve a sumar.
 recoger_bombilla:
         ld a,(jy)
@@ -2045,8 +2418,10 @@ recoger_bombilla:
         pop bc
         push bc
         call celda_mapa
-        inc hl
-        ld (hl),0x46
+        inc hl                  ; HL=atributo, B=fila, C=columna
+        pop bc
+        push bc
+        call iniciar_parpadeo_bombilla
         pop bc
         call redibujar_celda
         ld hl,puntos
@@ -2431,16 +2806,16 @@ dibujar_johnny_pixel:
         jr nz,.djp_izq
         ld a,(cframe)
         or a
-        ld hl,spr_johnny_der0
+        ld hl,spr_johnny_der0_ps
         jr z,.djp_dibuja
-        ld hl,spr_johnny_der1
+        ld hl,spr_johnny_der1_ps
         jr .djp_dibuja
 .djp_izq:
         ld a,(cframe)
         or a
-        ld hl,spr_johnny_izq0
+        ld hl,spr_johnny_izq0_ps
         jr z,.djp_dibuja
-        ld hl,spr_johnny_izq1
+        ld hl,spr_johnny_izq1_ps
 .djp_dibuja:
         ld a,(jpy)
         ld b,a
@@ -2449,18 +2824,34 @@ dibujar_johnny_pixel:
         ld d,2
         ld e,2
         ld a,6
-        jp dibujar_sprite_pixel
+        jp dibujar_sprite_ps
 
-borrar_sprites:
+; Redibujo sincronizado (llamar justo tras HALT): cada sprite se
+; borra y se dibuja seguido, Johnny primero, para que ninguno
+; quede ausente mientras el haz baja por la pantalla; al final
+; Johnny se repasa idéntico encima de los enemigos (ese repaso
+; no puede parpadear: dibuja lo mismo que ya hay).
+redibujar_sprites:
         call borrar_flecha      ; flecha de salida (si puerta abierta)
+        ld a,(dir_h) : add a,a
+        ld hl,cframe : add a,(hl)
+        ld (jframe_act),a
+        ld hl,prev_jframe : cp (hl) : jr nz,.bs_johnny
+        ld a,(jpx) : ld hl,prev_jpx : cp (hl) : jr nz,.bs_johnny
+        ld a,(jpy) : ld hl,prev_jpy : cp (hl) : jr z,.bs_enemigos
+.bs_johnny:
+        ; tras el HALT de sincronismo se puede borrar primero:
+        ; el haz aún no ha llegado a la zona de juego
         ld a,(prev_jpy)
         ld b,a
         ld a,(prev_jpx)
         ld c,a
         ld d,2
         ld e,2
-        call borrar_zona_pixel
-        call dibujar_johnny_pixel   ; Johnny visible cuanto antes
+        call borrar_zona_pixel      ; restaura el fondo del viejo
+        ld a,(jframe_act) : ld (prev_jframe),a
+        call dibujar_johnny_pixel   ; nuevo enseguida, sin ausencia
+.bs_enemigos:
         ld a,(e1_act)
         or a
         jr z,.bs_e2
@@ -2472,6 +2863,7 @@ borrar_sprites:
         ld d,2
         ld e,1
         call borrar_zona_pixel
+        call dibujar_e1
 .bs_e2:
         ld a,(e2_act)
         or a
@@ -2485,6 +2877,7 @@ borrar_sprites:
         ld d,3
         ld e,1
         call borrar_zona_pixel
+        call dibujar_e2
 .bs_e4:
         ld a,(e4_act)
         or a
@@ -2497,10 +2890,11 @@ borrar_sprites:
         ld d,1
         ld e,1
         call borrar_zona_pixel
+        call dibujar_e4
 .bs_e3:
         ld a,(e3_act)
         or a
-        ret z
+        jr z,.bs_fin
         ld a,(tipo_v)
         or a
         jr z,.bs_explosion
@@ -2511,7 +2905,8 @@ borrar_sprites:
         ld c,6
         ld d,9
         ld e,1
-        jp borrar_zona
+        call borrar_zona
+        jr .bs_fin
 .bs_enemigo5:
         ld a,(e3_f)
         add a,a : add a,a : add a,a
@@ -2520,7 +2915,8 @@ borrar_sprites:
         ld c,a
         ld d,2
         ld e,1
-        jp borrar_zona_pixel
+        call borrar_zona_pixel
+        jr .bs_fin
 .bs_explosion:
         ; borrar siempre: si no, al reiniciarse ce3 los rayos quedaban
         ; estáticos en pantalla y tardaban un ciclo entero en irse
@@ -2539,13 +2935,19 @@ borrar_sprites:
         ld c,a
         ld d,2
         ld e,1
-        jp borrar_zona
+        call borrar_zona
+.bs_fin:
+        call dibujar_e3
+        call dibujar_johnny_pixel   ; repaso idéntico, encima
+        jp dibujar_flecha
 
 ; Glifo de la gota (enemigo 2) según su fase: cayendo alterna gota
 ; con forma de gota normal/estirada, cerca del suelo se aplana, y
 ; al salpicar pasa por 4 frames de gotitas (24x8, 3 celdas).
-; Devuelve HL = sprite.
+; Devuelve HL = sprite e IX = máscara al caer (IX=0 salpicando,
+; los puntos de la salpicadura van en XOR como hasta ahora).
 glifo_gota:
+        ld ix,0
         ld a,(e2_splash)
         or a
         jr z,.gg_cae
@@ -2567,28 +2969,39 @@ glifo_gota:
         sub b                   ; distancia al suelo (negativa)
         cp -2
         jr c,.gg_alterna
-        ld hl,spr_gota2         ; pegada al suelo: se aplana
+        ld hl,spr_gota2_ps      ; pegada al suelo: se aplana
+        ld ix,1
         ret
 .gg_alterna:
         ld a,(e2_k)
         and 1
-        ld hl,spr_gota0         ; gota con forma de gota
+        ld hl,spr_gota0_ps      ; gota con forma de gota
+        ld ix,1
         ret z
-        ld hl,spr_gota1         ; gota estirada al caer
+        ld hl,spr_gota1_ps      ; gota estirada al caer
+        ld ix,1
         ret
 
 dibujar_sprites:
+        call dibujar_e1
+        call dibujar_e2
+        call dibujar_e4
+        call dibujar_e3
+        call dibujar_johnny_pixel   ; sólido, encima de los enemigos
+        jp dibujar_flecha       ; flecha de salida si puerta abierta
+
+dibujar_e1:
         ; enemigo 1
         ld a,(e1_act)
         or a
-        jr z,.ds_e2
+        ret z
         ; cucaracha original sin animar: UDG originales según
         ; sentido de patrulla (z=0 derecha, z=1 izquierda)
         ld a,(e1_z)
         or a
-        ld hl,spr_cuca_der0
+        ld hl,spr_cuca_der0_ps
         jr z,.ds_e1_dibuja
-        ld hl,spr_cuca_izq0
+        ld hl,spr_cuca_izq0_ps
 .ds_e1_dibuja:
         ld a,(e1_q)
         add a,a : add a,a : add a,a
@@ -2598,12 +3011,14 @@ dibujar_sprites:
         ld d,2
         ld e,1
         ld a,3
-        call dibujar_sprite_pixel
-.ds_e2:
+        jp dibujar_sprite_ps
+
+dibujar_e2:
         ld a,(e2_act)
         or a
-        jr z,.ds_e4
-        call glifo_gota         ; HL = glifo según caída/salpicadura
+        ret z
+        call glifo_gota         ; HL = glifo, IX = máscara al caer
+        ld (gota_masc),ix
         ld a,(e2_py)
         ld b,a
         ld a,(e2_splash)
@@ -2623,16 +3038,25 @@ dibujar_sprites:
 .ds_e2_dibuja:
         ld e,1
         ld a,5
-        call dibujar_sprite_pixel
-.ds_e4:
+        push hl
+        ld hl,(gota_masc)
+        ld a,h : or l
+        pop hl
+        ld a,5
+        jr z,.ds_e2_xor
+        jp dibujar_sprite_ps
+.ds_e2_xor:
+        jp dibujar_sprite_pixel
+
+dibujar_e4:
         ld a,(e4_act)
         or a
-        jr z,.ds_e3
+        ret z
         ld a,(e4_r)
         or a
-        ld hl,spr_enemigo4a
+        ld hl,spr_enemigo4a_ps
         jr z,.ds_e4_dibuja
-        ld hl,spr_enemigo4b
+        ld hl,spr_enemigo4b_ps
 .ds_e4_dibuja:
         ld a,(e4_py)
         ld b,a
@@ -2642,56 +3066,63 @@ dibujar_sprites:
         ld d,1
         ld e,1
         ld a,0x41
-        call dibujar_sprite_pixel
-.ds_e3:
+        jp dibujar_sprite_ps
+
+dibujar_e3:
         ld a,(e3_act)
         or a
-        jp z,.ds_johnny
+        ret z
         ld a,(tipo_v)
         or a
-        jr z,.ds_explosion
+        jp z,.ds_explosion
         cp 1
         jr z,.ds_enemigo5
         ; láser enemigo 6 si g<10
         ld a,(e3_g)
         cp 10
-        jp nc,.ds_johnny
+        ret nc
         ld a,(e3_f)
         or a
-        ld hl,spr_peligro_b
+        ld hl,spr_peligro_b_ps
+        ld de,spr_peligro_b1_ps
         jr z,.ds_laser
-        ld hl,spr_peligro_a
+        ld hl,spr_peligro_a_ps
+        ld de,spr_peligro_a1_ps
 .ds_laser:
         ld (laser_sprite),hl
-        ld c,6
+        ld (laser_sprite1),de
+        ld c,48                 ; columna 6 en píxeles
         ld b,4
 .ds_laser_bucle:
         push bc
         ld hl,(laser_sprite)
-        ld b,15
+        ld b,120                ; fila 15 en píxeles
         ld d,2
         ld e,1
         ld a,0x44
-        call dibujar_sprite
+        call dibujar_sprite_ps
         pop bc
-        inc c
-        inc c
+        ld a,c : add a,16 : ld c,a
         djnz .ds_laser_bucle
-        ; última celda del láser (columna 14)
-        ld hl,(laser_sprite)
-        ld b,15
-        ld c,14
+        ; última celda del láser (columna 14): primer glifo con
+        ; datos pre-desplazados de 1 celda (con los de 2 celdas
+        ; el paso por línea se desalineaba y el rayo se rompía
+        ; en puntos junto a la esfera, no continuo como el
+        ; original "lnlnlnlnl"/"momomomom")
+        ld hl,(laser_sprite1)
+        ld b,120
+        ld c,112
         ld d,1
         ld e,1
         ld a,0x44
-        call dibujar_sprite
-        jr .ds_johnny
+        call dibujar_sprite_ps
+        ret
 .ds_enemigo5:
         ld a,(e3_b)
         or a
-        ld hl,spr_enemigo5a
+        ld hl,spr_enemigo5a_ps
         jr z,.ds_e5_dibuja
-        ld hl,spr_enemigo5b
+        ld hl,spr_enemigo5b_ps
 .ds_e5_dibuja:
         ld a,(e3_f)
         add a,a : add a,a : add a,a
@@ -2701,15 +3132,15 @@ dibujar_sprites:
         ld d,2
         ld e,1
         ld a,4
-        call dibujar_sprite_pixel
-        jr .ds_johnny
+        jp dibujar_sprite_ps
+        ret
 .ds_explosion:
         ld a,(e3_ce3)
         cp 4
-        jp nc,.ds_johnny
+        ret nc
         ld a,(parpadeo)         ; rayos intermitentes como el OVER 1
         bit 2,a                   ; del BASIC (parpadeo ~160 ms, no estáticos)
-        jp nz,.ds_johnny
+        ret nz
         ld hl,spr_explosion_izq
         ld a,(e3_f)
         ld b,a
@@ -2729,9 +3160,7 @@ dibujar_sprites:
         ld d,2
         ld e,1
         ld a,4
-        call dibujar_sprite
-.ds_johnny:
-        jp dibujar_flecha       ; flecha de salida si puerta abierta
+        jp dibujar_sprite
 
 ; Flecha de salida: al abrirse la puerta (columna 31) aparece una
 ; flecha amarilla brillante a su izquierda, en la fila central de
@@ -2957,9 +3386,19 @@ musica_periodo: ds 2
 musica_ciclos10: ds 1
 musica_restan: ds 1
 musica_slice: ds 1
+musica_avance: ds 1
 scroll_pos: ds 2
+scroll_fase: ds 1
+scroll_linea: ds 1
+scroll_bit: ds 1
+scroll_entra_ptr: ds 2
+musica_msg_cont: ds 1
 titulo_frame: ds 1
 laser_sprite: ds 2
+laser_sprite1: ds 2
+laser_masc: ds 2
+gota_masc: ds 2
+temp_sucia: ds 1
 temp_linea: ds 1
 muerte_color: ds 1
 
@@ -2972,6 +3411,8 @@ pux:        ds 1
 temp_inc:   ds 1
 temp:       ds 2
 temp_aviso_cont: ds 1
+temp_color: ds 1                ; color actual del termómetro
+temp_parp_cont: ds 1            ; cuenta del cambio de color
 jx:         ds 1
 jy:         ds 1
 jpx:        ds 1
@@ -3014,6 +3455,16 @@ pspr_ypix:  ds 1
 pspr_shift: ds 1
 prev_jpx:   ds 1
 prev_jpy:   ds 1
+prev_jframe: ds 1
+jframe_act: ds 1
+pspr_con_masc: ds 1
+pspr_masc_ptr: ds 2
+pspr_masc_glifo: ds 2
+pspr_masc_byte: ds 1
+pspr_lineas: ds 1
+pspr_bytes:  ds 1
+pspr_dib_bytes: ds 1
+pspr_scr:    ds 2
 prev_e1_px: ds 1
 prev_e2_py: ds 1
 prev_e4_py: ds 1
@@ -3038,14 +3489,7 @@ e2_uk:      ds 1
 e2_dk:      ds 1
 e2_splash:  ds 1
 parpadeo:   ds 1               ; contador para parpadeo de rayos
-bomb_parp_cont: ds 1           ; cuenta atrás del falso contacto
-bomb_parp_fase: ds 1           ; 0=esperando, >0=parpadeando
-bomb_parp_ptr:  ds 2           ; atributo de la bombilla elegida
-bomb_parp_fila: ds 1
-bomb_parp_col:  ds 1
-bomb_parp_obj:  ds 1
-bomb_parp_vistas: ds 1
-bomb_azar:      ds 1
+bomb_parp_slots: ds 24          ; 4 huecos x 6: fase,cuenta,fila,col,ptr
 e3_act:     ds 1
 e3_f:       ds 1
 e3_g:       ds 1

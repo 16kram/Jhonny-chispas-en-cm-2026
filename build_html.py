@@ -79,20 +79,20 @@ def build(EMU, TAP, OUT):
       <button class="btn" id="jump" data-key="81" data-name="q">▲ Q SALTAR</button>
       <button class="btn" data-key="80" data-name="p">P ▶</button>
       <div id="row2">
-        <button class="btn" id="test" data-key="84" data-name="t">TEST</button>
+        <button class="btn" id="test" data-key="84" data-name="t" data-caps="1">TEST</button>
         <button class="btn" id="reiniciar" data-key="82" data-name="r">REINICIAR</button>
         <button class="btn" id="musica" data-key="13" data-name="enter">MÚSICA</button>
       </div>
       <div id="row3">
-        <button class="btn num" data-key="49" data-name="1">1</button><button class="btn num" data-key="50" data-name="2">2</button><button class="btn num" data-key="51" data-name="3">3</button><button class="btn num" data-key="52" data-name="4">4</button><button class="btn num" data-key="53" data-name="5">5</button><button class="btn num" data-key="54" data-name="6">6</button><button class="btn num" data-key="55" data-name="7">7</button><button class="btn num" data-key="56" data-name="8">8</button><button class="btn num" data-key="57" data-name="9">9</button>
+        <button class="btn num" data-key="49" data-name="1" data-caps="1">1</button><button class="btn num" data-key="50" data-name="2" data-caps="1">2</button><button class="btn num" data-key="51" data-name="3" data-caps="1">3</button><button class="btn num" data-key="52" data-name="4" data-caps="1">4</button><button class="btn num" data-key="53" data-name="5" data-caps="1">5</button><button class="btn num" data-key="54" data-name="6" data-caps="1">6</button><button class="btn num" data-key="55" data-name="7" data-caps="1">7</button><button class="btn num" data-key="56" data-name="8" data-caps="1">8</button><button class="btn num" data-key="57" data-name="9" data-caps="1">9</button>
       </div>
     </div>
     <p class="keys">Controles: <b>O</b> izquierda · <b>P</b> derecha · <b>Q</b> saltar.
     En la pantalla de título pulsa cualquier tecla (o un botón) para empezar.
-    Botón <b>TEST</b> en el título: modo invencible ON/OFF · botones <b>1-9</b>: empezar en esa pantalla ·
+    Botón <b>TEST</b> en el título (CAPS SHIFT+T): modo invencible ON/OFF · botones <b>1-9</b> (CAPS SHIFT+1-9): empezar en esa pantalla ·
     botón <b>REINICIAR</b> durante la partida: volver a la pantalla de inicio (conserva TEST ON/OFF) ·
     botón <b>MÚSICA</b> (tecla ENTER): melodía ON/OFF en el título y durante la partida.
-    En ordenador usa el teclado físico O / P / Q / T / R / ENTER / 1-9.</p>
+    En ordenador usa el teclado físico O / P / Q / R / ENTER, y SHIFT+T / SHIFT+1-9 en el título.</p>
 
     <script>
     "use strict";
@@ -206,8 +206,10 @@ def build(EMU, TAP, OUT):
     }
     document.querySelectorAll('.btn').forEach(btn=>{
       const code = parseInt(btn.dataset.key, 10), name = btn.dataset.name;
-      const down = e=>{e.preventDefault(); sendKey(code, name, true);};
-      const up   = e=>{e.preventDefault(); sendKey(code, name, false);};
+      // TEST y 1-9 equivalen a CAPS SHIFT+tecla en el Spectrum
+      const caps = btn.dataset.caps === '1';
+      const down = e=>{e.preventDefault(); if (caps) sendKey(16, 'shift', true); sendKey(code, name, true);};
+      const up   = e=>{e.preventDefault(); sendKey(code, name, false); if (caps) sendKey(16, 'shift', false);};
       btn.addEventListener('touchstart', down, {passive:false});
       btn.addEventListener('touchend', up, {passive:false});
       btn.addEventListener('touchcancel', up, {passive:false});
