@@ -426,3 +426,43 @@ cada pantalla ~4 s reales, contando frames de interrupción
   variantes de 1 celda (`spr_peligro_a1/b1_ps`) y el rayo
   es continuo entre esferas como el original
   "lnlnlnlnl"/"momomomom". Verificado con `verify23.mjs`.
+
+## Tempo atracción, gota fuera de partida, jingle y fin (12-12-2026)
+
+- Atracción: la vuelta duraba 40 ms (rodaja 20 ms + HALT del
+  bucle) con avance de 20 ms, melodía a mitad de tempo que en
+  el título. Ahora rodaja de 40 ms sin HALT extra con música y
+  avance rotativo medio 3,2/vuelta (3,3,3,3,4), porque la
+  vuelta del título dura ~25 ms con avance 2: corchea medida
+  250 ms en título y 250 ms en atracción. Pantallas de muestra
+  ~2,5-2,7 s, texto PULSE UNA TECLA intacto, OFF en silencio.
+- Sin sonido de gota fuera de partida: el `pitido_corto` de la
+  salpicadura era el mismo que sonaba al cambiar de pantalla
+  en atracción y al alternar el test en el título; retirados
+  esos dos. Título/atracción: solo melodía si ON, silencio si
+  OFF. La gota sigue sonando en partida (efecto, también con
+  música OFF).
+- Jingle original muy corto de comienzo (~0,75 s, C5-E5-G5-C6
+  ascendente) al empezar la partida desde el título, solo si
+  música ON; una tecla lo corta y entra la melodía de partida.
+  No suena al morir ni al cambiar de pantalla.
+- Melodía original corta de fin de juego (E5-D5-C5-B4-A4
+  descendente) en la pantalla FIN DE JUEGO si música ON, en
+  bucle hasta pulsar tecla o agotar el tiempo; OFF silencio,
+  sin gota. Una tecla vuelve al título.
+- Verificado `verify24.mjs` (JSSpeccy móvil 390x844, píxel y
+  CM; atracción/fin con builds temporales en /tmp/jc24, scroll
+  acortado y 1 vida): corchea 250=250 ms, atracción OFF 0,
+  jingle ON con C6 medido y OFF sin melodía, gota en partida
+  OFF ~1097 muestras/6 s, FIN detectado con melodía ON
+  (~50k muestras/3 s) y OFF 0, retorno al título con tecla.
+  Un intervalo de atracción salió 4,58 s en una pasada
+  (mediana 2,69 s; resto de intervalos 2,6-2,9 s).
+- No subido a GitHub en esta ronda.
+
+
+## Sin jingles (12-12-2026)
+
+- Retirados el jingle de comienzo y la melodía de fin de juego a petición de Esteban: comienzo y fin vuelven al comportamiento anterior.
+- Se mantienen tempo de atracción igual al título, sin sonido de gota en menú/muestra/fin y música OFF en silencio.
+- Causa de la corrupción de la captura: el binario con jingles acababa a ~16 bytes de la pila en 0xFF00 y las llamadas/interrupciones pisaban `mapa_ram`. Pila movida a 32768, en RAM libre bajo el código.

@@ -24,7 +24,7 @@ PASO_FRAMES equ 2               ; frames entre ticks (25 ticks/s); enemigos/temp
 
 inicio:
         di
-        ld sp,0xff00
+        ld sp,32768             ; pila en RAM libre bajo el código: no pisa mapa_ram (fin ~65K)
         im 1
         ei
         call borde_negro
@@ -931,6 +931,7 @@ tabla_melodia_juego:
         dw 964 : db 4,96  ; A4 x2 negra(s)
         dw 0xffff
 
+
 ; Pone la melodía del título si no estaba ya (contexto 0)
 musica_poner_titulo:
         ld a,(musica_contexto)
@@ -950,6 +951,8 @@ musica_poner_juego:
         ld a,1
         ld (musica_contexto),a
         ld hl,tabla_melodia_juego
+        jr musica_poner_tabla
+
 musica_poner_tabla:
         ld (musica_tabla),hl
         ld (musica_ptr),hl
@@ -1014,7 +1017,13 @@ musica_espera_juego:
         ld a,MUS_SLICE_JUEGO    ; ...aunque suenen 20 ms de rodaja
         jp musica_paso
 
-; Espera del modo atracción: rodaja corta o 1 frame
+; Espera del modo atracción: rodaja de 40 ms o 1 frame.
+; La vuelta completa dura ~40 ms (2 frames) suene o no: con
+; música, la rodaja de 40 ms ocupa toda la vuelta y el bucle
+; no hace el HALT extra; sin música, HALT aquí + HALT en el
+; bucle. Antes la rodaja era de 20 ms con avance de 20 ms
+; pero la vuelta duraba 40 ms por el HALT del bucle, así que
+; la melodía sonaba a mitad de tempo que en el título.
 musica_espera_atract:
         xor a
         ld (musica_avance),a
@@ -1024,7 +1033,24 @@ musica_espera_atract:
         halt                    ; sin música: 1 frame aquí y otro en el bucle
         ret                     ; OFF: no caer en la rodaja de melodía
 .mea_musica:
-        ld a,2                  ; rodaja de 20 ms
+        ; avance medio 3,2/vuelta (3,3,3,3,4): la vuelta del
+        ; título dura ~25 ms con avance 2 (corchea ~250 ms
+        ; medidos) y la de atracción 40 ms; con avance 4 la
+        ; corchea salía de 200 ms, más rápida que en el título
+        ld a,(musica_atract_fase)
+        inc a
+        cp 5
+        jr c,.mea_fase_ok
+        xor a
+.mea_fase_ok:
+        ld (musica_atract_fase),a
+        or a
+        ld a,3
+        jr nz,.mea_avance_ok
+        inc a                   ; cada quinta vuelta avanza 4
+.mea_avance_ok:
+        ld (musica_avance),a
+        ld a,4                  ; rodaja de 40 ms sonando
         jp musica_paso
 
 ; Toca una rodaja de la nota actual: A = duración en unidades de
@@ -1208,7 +1234,7 @@ titulo:
         ld (test_msg_cont),a
 .ti_test_dibuja:
         call dibujar_estado_test
-        call pitido_corto
+        ; sin pitido: fuera de partida solo suena la melodía
         call espera_soltar
         jp .ti_bucle
 .ti_sin_t:
@@ -1342,9 +1368,7 @@ titulo:
         ld c,2
         ld a,6                  ; INK 6
         call imprimir_texto
-        ld a,(musica_on)
-        or a
-        call nz,pitido_corto    ; en OFF, atracción en silencio
+        ; sin pitido al cambiar de pantalla: solo la melodía
         ; Espera contando frames reales (interrupción 50 Hz), no
         ; rodajas de melodía: antes 150 rodajas nominales de 20 ms
         ; se quedaban en ~2,5 s medidos y en el móvil pasaban aún
@@ -1363,7 +1387,11 @@ titulo:
 .ti_atract_espera:
         push bc
         call musica_espera_atract
-        halt                    ; sincroniza con el frame (50 Hz)
+        ld a,(musica_on)
+        or a
+        jr nz,.tia_sin_halt     ; con música la rodaja ya dura 2 frames
+        halt                    ; sin música: sincroniza con el frame
+.tia_sin_halt:
         ; mensaje MUSICA ON/OFF breve también en atracción
         ld a,(musica_msg_cont)
         or a
@@ -3249,7 +3277,7 @@ muerte:
 .mu_sigue:
         jp partida
 .fj_inicio:
-        ; fin de juego
+        ; fin de juego: sin melodía ni sonidos de enemigos/gota
         call espera_soltar
         ld b,20
 .fj_bucle:
@@ -3263,7 +3291,8 @@ muerte:
         ld a,(muerte_color)
         call imprimir_texto_lista
         ld b,3
-        call espera_frames
+        call espera_frames      ; silencio en fin de juego
+.fj_tecla:
         call tecla_pulsada
         or a
         jr nz,.fj_salir
@@ -3387,6 +3416,7 @@ musica_ciclos10: ds 1
 musica_restan: ds 1
 musica_slice: ds 1
 musica_avance: ds 1
+musica_atract_fase: ds 1
 scroll_pos: ds 2
 scroll_fase: ds 1
 scroll_linea: ds 1
