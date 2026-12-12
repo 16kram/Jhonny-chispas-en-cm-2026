@@ -30,15 +30,44 @@ def numero_basic(n):
     return str(n).encode() + b"\x0e\x00\x00" + struct.pack("<H", n) + b"\x00"
 
 def cargador_basic():
-    lineas=[
-        (1,b"\xfe"+numero_basic(32767)+b"\r"),
-        (10,b"\xf0\"\"\xb0\r"),
-        (20,b"\xfa\xc1"+numero_basic(32768)+b"\r"),
-    ]
-    prog=b""
-    for num,linea in lineas:
-        prog+=struct.pack(">HH",num,len(linea))+linea
-    return prog
+    # 10 INK 7: PAPER 7: CLEAR VAL "32767": POKE 23739,111:
+    #    LOAD ""SCREEN$: LOAD ""CODE: POKE 23739,244:
+    #    RANDOMIZE USR 32768
+    # POKE 23739,111 es el truco clásico Spectrum para suprimir
+    # los mensajes de carga de la ROM («Bytes: Johnny»): desvía
+    # la salida del canal de pantalla, así el mensaje ni se
+    # imprime ni borra el bitmap de la cucaracha (con INK 7 solo
+    # se hacía invisible, pero seguía machacando el dibujo).
+    # Se restaura con POKE 23739,244 tras cargar el código.
+    # INK 7/PAPER 7 se mantiene por si algo se imprimiera.
+    # Tokens Spectrum: INK=D9, PAPER=DA, CLEAR=FD, VAL=B0,
+    # POKE=F4, LOAD=EF, SCREEN$=AA, CODE=AF, RANDOMIZE=F9, USR=C0.
+    linea = (b'\xd9' + numero_basic(7) + b':'
+             b'\xda' + numero_basic(7) + b':'
+             b'\xfd\xb0"32767":'
+             b'\xf4' + numero_basic(23739) + b',' + numero_basic(111) + b':'
+             b'\xef""\xaa:'
+             b'\xef""\xaf:'
+             b'\xf4' + numero_basic(23739) + b',' + numero_basic(244) + b':'
+             b'\xf9\xc0' + numero_basic(32768) + b'\r')
+    return struct.pack(">HH", 10, len(linea)) + linea
+
+def construir_tap(binario):
+    """TAP clásico: programa BASIC «Johnny» con autoarranque,
+    pantalla de carga original 2026 (SCREEN$) y código máquina.
+    Las tres cabeceras se llaman Johnny."""
+    pantalla = (ROOT / "datos" / "pantalla-carga-2026.scr").read_bytes()
+    if len(pantalla) != 6912:
+        sys.exit(f"pantalla-carga-2026.scr: {len(pantalla)} bytes, no 6912")
+    prog = cargador_basic()
+    return b"".join([
+        cabecera(0, "Johnny", len(prog), 10, len(prog)),
+        bloque_tap(255, prog),
+        cabecera(3, "Johnny", len(pantalla), 16384),
+        bloque_tap(255, pantalla),
+        cabecera(3, "Johnny", len(binario), 32768),
+        bloque_tap(255, binario),
+    ])
 
 def main():
     subprocess.run([sys.executable, str(ROOT / "datos" / "generar_datos.py")],
@@ -53,9 +82,9 @@ def main():
     subprocess.run(cmd, check=True, cwd=ROOT)
     binario = (ROOT / "johnny.bin").read_bytes()
     print(f"binario: {len(binario)} bytes en 32768..{32768 + len(binario) - 1}")
-    # El TAP lo genera sjasmplus (directiva SAVETAP en johnny.asm):
-    # cargador BASIC mínimo + bloque de código máquina.
-    tap = (ROOT / "johnny-chispas-pixel.tap").read_bytes()
+    # TAP clásico construido aquí: BASIC «Johnny» + SCREEN$ + código.
+    tap = construir_tap(binario)
+    (ROOT / "johnny-chispas-pixel.tap").write_bytes(tap)
     SALIDA.mkdir(exist_ok=True)
     destino = SALIDA / "johnny-chispas-pixel.tap"
     destino.write_bytes(tap)

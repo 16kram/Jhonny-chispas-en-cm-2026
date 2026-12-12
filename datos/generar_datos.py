@@ -298,6 +298,37 @@ for _c in range(26, 30):
     maps["pant8"].cells[9][_c] = (bytes(8), 6)
 for _r in (10, 12, 15):
     maps["pant8"].cells[_r][25] = (bytes(8), 6)
+# - Centrado gota/ladrillo pedido por Esteban (13-12-2026):
+#   el ladrillo destino de la gota es una plataforma de 2 celdas
+#   (glifos 107+108, dibujo visible de 14 px). En la pantalla 3
+#   (índice 2) ocupaba las columnas 6-7 (visible x49..62, centro
+#   55,5) y la gota cae en la columna 6 (centro 51,5): 4 px a la
+#   izquierda del centro del ladrillo. En la pantalla 8 (índice
+#   7) ocupaba las columnas 5-6 (visible x41..54, centro 47,5)
+#   con la misma gota en la columna 6: 4 px a la derecha. Se
+#   desplaza el dibujo del ladrillo 4 px hacia la gota en ambas
+#   (visible x45..58, centro 51,5, centrado con gota y
+#   salpicadura); al quedar a caballo de las columnas 5-7, las
+#   tres celdas van con INK 2 para que la plataforma siga
+#   colisionando y soportando a Johnny como antes.
+for _pant, _col in ((2, 6), (7, 5)):
+    _b0, _ = maps[f"pant{_pant}"].cells[9][_col]
+    _b1, _ = maps[f"pant{_pant}"].cells[9][_col + 1]
+    _celdas = [bytearray(8) for _ in range(3)]
+    for _r in range(8):
+        _v = ((_b0[_r] << 8) | _b1[_r]) << 4  # visible x45..58
+        for _i in range(3):
+            _celdas[_i][_r] = (_v >> (16 - 8 * _i)) & 0xFF
+    for _i in range(3):
+        maps[f"pant{_pant}"].cells[9][5 + _i] = (bytes(_celdas[_i]), 2)
+# - Pantalla 1 (índice 0): la gota cae en la columna 22 sobre
+#   el ladrillo de las columnas 21-22 (visible x170..182, centro
+#   176) y su centro quedaba en 179,5. Se desplaza la gota 2 px
+#   a la izquierda (centro 177,5) con el parámetro e2_dx
+#   (byte 29, reservado) que suma el motor al dibujarla, al
+#   borrar su zona y en su colisión píxel; la lógica de celdas
+#   del BASIC (columna 22) no cambia.
+params[0]["e2_dx"] = 254  # -2 en byte sin signo
 
 scr = Screen(); run_routine(900, 935, scr, {})
 maps["titulo"] = scr
@@ -381,19 +412,33 @@ for name, txt in {"txt_fin": "     FIN DE JUEGO    "}.items():
 
 # ---------- animación de la gota (enemigo 2) ----------
 # Forma ORIGINAL del juego como base: el UDG \q del bloque CODE
-# (punta arriba, cuerpo estrecho de 4 px) y la salpicadura \r
-# (píxeles sueltos). La caída usa \q exacto y una variante
-# estirada que conserva su silueta; al tocar el suelo se hacen
-# gotitas más pequeñas en 4 frames de 24x8 derivados de \r.
+# (punta arriba, cuerpo estrecho de 4 px). La caída usa \q exacto
+# y una variante estirada que conserva su silueta. La salpicadura
+# es la aprobada por Esteban el 12-12-2026 (imagen de frames tipo
+# Abu Simbel, dibujo propio), en su versión muy estrecha de
+# 12x8 con 10 px visibles como máximo por fila
+# (generar_gota_muy_estrecha.py): impacto aplastado, coronita
+# de chorritos, gotitas separadas y charquito corto que
+# desaparece, sobresaliendo apenas del ladrillo de 8 px.
 def arte8(filas):
     assert len(filas) == 8 and all(len(f) == 8 for f in filas)
     return bytes(sum(0x80 >> x for x, ch in enumerate(f) if ch == "#")
                  for f in filas)
 
-def arte24(filas):
-    """Sprite de 24x8 (3 celdas) -> lista de 3 glifos de 8x8."""
-    assert len(filas) == 8 and all(len(f) == 24 for f in filas), [len(f) for f in filas]
-    return [arte8([f[c * 8:(c + 1) * 8] for f in filas]) for c in range(3)]
+def arte16(filas):
+    """Sprite de 16x8 (2 celdas) -> lista de 2 glifos de 8x8."""
+    assert len(filas) == 8 and all(len(f) == 16 for f in filas), [len(f) for f in filas]
+    return [arte8([f[:8] for f in filas]), arte8([f[8:] for f in filas])]
+
+def arte12(filas):
+    """Sprite de 12x8 en 2 celdas -> lista de 2 glifos.
+
+    Sin desplazamiento interno: al dibujarlo en
+    x = columna*8-2 queda centrado sobre el ladrillo de
+    8 px de la gota (sobresale 2 px por cada lado).
+    """
+    assert len(filas) == 8 and all(len(f) == 12 for f in filas), [len(f) for f in filas]
+    return arte16([f + "...." for f in filas])
 
 # UDG \q original exacto, extraído del bloque CODE en 65496:
 # bytes 8,24,24,60,60,60,60,24
@@ -412,45 +457,45 @@ sprite_custom = {
     "spr_gota2": [arte8([
         "........", "....#...", "...##...", "..####..",
         "..####..", ".######.", ".######.", "..####.."])],
-    # salpicadura: SOLO puntos pequeños dispersos (píxeles
-    # sueltos tipo \r original), 4 frames de 24x8, sin
-    # bloques gruesos ni charco sólido
-    "spr_splash1": arte24([  # impacto: solo puntos
-        "........................",
-        "........................",
-        "..........#..#..........",
-        ".........#....#.........",
-        "........#......#........",
-        "........................",
-        "..........#..#..........",
-        ".........#....#........."]),
-    "spr_splash2": arte24([  # puntos salen
-        "..........#..#..........",
-        ".......#........#.......",
-        "........................",
-        ".....#............#.....",
-        "........................",
-        "........#......#........",
-        "........................",
-        ".........#..#..#........"]),
-    "spr_splash3": arte24([  # puntos caen separados
-        "........................",
-        "........................",
-        "....#..............#....",
-        "........#......#........",
-        "........................",
-        "......#...#..#...#......",
-        "........................",
-        "........#..#..#........."]),
-    "spr_splash4": arte24([  # charco de puntos
-        "........................",
-        "........................",
-        "........................",
-        "........................",
-        "........................",
-        "........................",
-        ".......#..#..#..#.......",
-        ".....#..#..#..#..#..#..."]),
+    # salpicadura muy estrecha aprobada
+    # (generar_gota_muy_estrecha.py): arte 12x8 cian, 10 px
+    # visibles como máximo por fila, sustituye a la de 16x8
+    "spr_splash1": arte12([  # 1 impacto aplastado
+        "............",
+        "............",
+        "............",
+        "............",
+        ".....##.....",
+        "...######...",
+        "..########..",
+        ".##########."]),
+    "spr_splash2": arte12([  # 2 coronita de chorritos
+        ".#........#.",
+        "..#..#..#...",
+        ".#..#..#..#.",
+        "..#.#..#.#..",
+        "...##..##...",
+        "....####....",
+        "...######...",
+        "..########.."]),
+    "spr_splash3": arte12([  # 3 gotitas separadas
+        ".#...#...#..",
+        "#...........",
+        "..#..##...#.",
+        "............",
+        ".#........#.",
+        "............",
+        "............",
+        "...######..."]),
+    "spr_splash4": arte12([  # 4 charquito corto
+        "............",
+        "............",
+        "............",
+        "............",
+        "............",
+        "............",
+        ".....#.#....",
+        "..###.###..."]),
 }
 for _name, _bitmaps in sprite_custom.items():
     extra[_name] = [gid(b) for b in _bitmaps]
@@ -458,10 +503,6 @@ for _name, _bitmaps in sprite_custom.items():
 # ---------- cucaracha original (enemigo 1) y flecha de salida ----------
 # Cucaracha sin animar, como el original: UDG \m\n (mirando a la
 # izquierda) y \p\o (a la derecha), según sentido de patrulla.
-def arte16(filas):
-    assert len(filas) == 8 and all(len(f) == 16 for f in filas)
-    return [arte8([f[:8] for f in filas]), arte8([f[8:] for f in filas])]
-
 def filas_udg(codes):
     gs = [glyph_bytes(251, c) for c in codes]
     return ["".join("#" if g[r] >> (7 - x) & 1 else "."
@@ -513,7 +554,7 @@ for _name in ("spr_johnny_der0", "spr_johnny_der1",
     masc_johnny[_name + "_masc"] = [gid(b) for b in _mask_cells]
 
 # Máscaras de enemigos móviles píxel: cucaracha (original, sin
-# animar), gota al caer (la salpicadura de puntos sigue en XOR),
+# animar), gota al caer (la salpicadura sigue en XOR),
 # enemigos 4 y 5 y láser. Misma silueta rellena por fila.
 def mascara_de(bitmaps, ancho, alto):
     cells = []
@@ -687,7 +728,8 @@ parts.append("")
 #  0 y,1 x,2 bl,3 puy,4 pux,5 temp_inc(1/256),6 e,7 q,8 w,9 iw,10 dw,11 z,
 # 12 e2,13 k,14 l,15 uk,16 dk, 17 e3,18 f,19 g,20 ce3,21 ce3m,
 # 22 m,23 o,24 p,25 r,26 u,27 i, 28 tipo_v (0=explosión,1=enemigo5,2=enemigo6)
-# 29..31 reservado ; nombre 16 bytes aparte
+# 29 e2_dx (desplazamiento píxel de la gota, con signo en byte),
+# 30..31 reservado ; nombre 16 bytes aparte
 parts.append("; ---- parámetros por pantalla (32 bytes) + nombre (16) ----")
 parts.append("params_pantallas:")
 for pant, v in enumerate(params):
@@ -705,7 +747,7 @@ for pant, v in enumerate(params):
            int(v.get("ce3m", 0)) + (4 if tipo_v == 0 else 0),
            int(v.get("m", 0)), int(v.get("o", 0)), int(v.get("p", 0)),
            int(v.get("r", 0)), int(v.get("u", 0)), int(v.get("i", 0)),
-           tipo_v, 0, 0, 0]
+           tipo_v, int(v.get("e2_dx", 0)), 0, 0]
     assert len(row) == 32
     parts.append(f"        db " + ",".join(str(b) for b in row) + f"  ; pantalla {pant}")
 parts.append("nombres_pantallas:")

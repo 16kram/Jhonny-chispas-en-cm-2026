@@ -2380,7 +2380,8 @@ colisiones_enemigos_pixel:
 .ce_e2:
         ld a,(e2_act) : or a : jr z,.ce_e4
         ld a,(e2_splash) : or a : jr nz,.ce_e4  ; salpicando ya no mata
-        ld a,(e2_l) : add a,a : add a,a : add a,a : ld b,a
+        ld a,(e2_l) : add a,a : add a,a : add a,a
+        ld hl,params_ram+29 : add a,(hl) : ld b,a  ; +e2_dx (pantalla 1: -2)
         ld a,(e2_py) : ld c,a
         ld d,8 : ld e,8
         call toca_johnny
@@ -3142,10 +3143,11 @@ redibujar_sprites:
         ld a,(prev_e2_py)
         ld b,a
         ld a,(e2_l)
-        dec a                   ; zona ancha: salpicadura de 3 celdas
         add a,a : add a,a : add a,a
+        ld hl,params_ram+29 : add a,(hl)  ; +e2_dx (pantalla 1: -2)
+        sub 2                   ; zona salpicadura muy estrecha 12px centrada
         ld c,a
-        ld d,3
+        ld d,2
         ld e,1
         call borrar_zona_pixel
         call dibujar_e2
@@ -3214,9 +3216,12 @@ redibujar_sprites:
 
 ; Glifo de la gota (enemigo 2) según su fase: cayendo alterna gota
 ; con forma de gota normal/estirada, cerca del suelo se aplana, y
-; al salpicar pasa por 4 frames de gotitas (24x8, 3 celdas).
-; Devuelve HL = sprite e IX = máscara al caer (IX=0 salpicando,
-; los puntos de la salpicadura van en XOR como hasta ahora).
+; al salpicar pasa por los 4 frames aprobados tipo Abu Simbel
+; en versión muy estrecha (12x8 cian, 10 px visibles por
+; fila, 2 celdas): impacto aplastado,
+; coronita, gotitas separadas y charquito corto. Devuelve HL = sprite e IX = máscara al
+; caer (IX=0 salpicando, la salpicadura va en XOR como hasta
+; ahora y no mata).
 glifo_gota:
         ld ix,0
         ld a,(e2_splash)
@@ -3288,23 +3293,25 @@ dibujar_e2:
         ld a,(e2_act)
         or a
         ret z
-        call glifo_gota         ; HL = glifo, IX = máscara al caer
-        ld (gota_masc),ix
+        ld a,(e2_l)
+        add a,a : add a,a : add a,a
+        ld hl,params_ram+29 : add a,(hl)  ; +e2_dx (pantalla 1: -2)
+        ld c,a
         ld a,(e2_py)
         ld b,a
+        push bc
+        call glifo_gota         ; HL = glifo, IX = máscara al caer
+        pop bc
+        ld (gota_masc),ix
         ld a,(e2_splash)
         or a
         jr z,.ds_e2_gota
-        ld a,(e2_l)             ; salpicadura: 3 celdas centradas
-        dec a
-        add a,a : add a,a : add a,a
+        ld a,c                  ; salpicadura muy estrecha: 12px centrada
+        sub 2
         ld c,a
-        ld d,3
+        ld d,2
         jr .ds_e2_dibuja
 .ds_e2_gota:
-        ld a,(e2_l)
-        add a,a : add a,a : add a,a
-        ld c,a
         ld d,1
 .ds_e2_dibuja:
         ld e,1
@@ -3791,5 +3798,3 @@ mapa_ram:   ds 19*32*2
 
 fin_codigo:
         display "Johnny Chispas píxel: ",fin_codigo-inicio," bytes, fin en ",fin_codigo
-
-        savetap "johnny-chispas-pixel.tap", inicio

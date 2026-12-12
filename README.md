@@ -684,3 +684,154 @@ cada pantalla ~4 s reales, contando frames de interrupción
   matando igual.
 - No subido a GitHub en esta ronda; enlace temporal pendiente
   de regenerar al entregar.
+
+## Pantalla de carga y programa «Johnny» (12-12-2026)
+
+- TAP clásico construido en `build.py`: programa BASIC
+  **Johnny** con autoarranque en la línea 10
+  (`CLEAR VAL "32767": LOAD ""SCREEN$: LOAD ""CODE:
+  RANDOMIZE USR 32768`), bloque SCREEN$ con la pantalla de
+  carga original sin pintar ni rellenar y copyright
+  «(C)2008 - 2026 Esteban P.A.»
+  (`datos/pantalla-carga-2026.scr`, generado por
+  `datos/generar_carga_original_2026.py`) y bloque CODE con
+  el juego en 32768. Las tres cabeceras TAP se llaman
+  **Johnny**, así que al cargar la cinta el Spectrum anuncia
+  el programa Johnny y muestra la pantalla mientras carga
+  el código.
+- TAP 39.768 bytes; binario 32.743 bytes sin cambios.
+- Verificado `verify36.mjs` (JSSpeccy móvil 390x844, toque
+  real en JUGAR): 6 bloques con checksums OK, BASIC Johnny
+  autoarranque, SCREEN$ 6912 en 16384 idéntico al .scr,
+  CODE en 32768, pantalla de carga visible durante la carga
+  (captura con «Bytes: Johnn…») y título del juego después.
+  Capturas carga-tap y carga-titulo en your_files.
+- No subido a GitHub en esta ronda.
+
+## Mensaje de carga invisible (12-12-2026)
+
+- El cargador BASIC **Johnny** empieza con `INK 7: PAPER 7`
+  antes de `LOAD ""SCREEN$` y `LOAD ""CODE`. Como el fondo de
+  la pantalla de carga original es blanco (PAPER 7), el mensaje
+  «Bytes: Johnny» de la ROM se imprime blanco sobre blanco y no
+  se ve sobre el dibujo, que queda intacto. Las tres cabeceras
+  TAP siguen llamándose **Johnny**.
+- TAP 39.786 bytes; binario del juego sin cambios (32.743).
+- Verificado con `verify37.mjs` (JSSpeccy móvil 390x844, toque
+  real en JUGAR): estructura/checksums y nombres Johnny OK,
+  pantalla de carga visible con 0 píxeles negros en la franja
+  inferior del mensaje ROM y título del juego después.
+  Capturas carga-sin-bytes y carga-sin-bytes-titulo.
+
+## Mensaje de carga suprimido sin borrar la cucaracha (12-12-2026)
+
+- Con INK 7 el mensaje «Bytes: Johnny» no se veía, pero la
+  ROM lo imprimía igualmente y borraba parte de la cucaracha
+  de la pantalla de carga, como reportó Esteban.
+- El cargador BASIC **Johnny** usa ahora el truco clásico
+  `POKE 23739,111` antes de `LOAD ""SCREEN$`/`LOAD ""CODE`
+  (y `POKE 23739,244` para restaurar tras cargar): el mensaje
+  de la ROM ni se imprime, así el dibujo queda intacto.
+  Se mantiene `INK 7: PAPER 7` por seguridad.
+- TAP 39.832 bytes; binario del juego sin cambios (32.743).
+- Verificado con `verify38.mjs` (JSSpeccy móvil 390x844,
+  toque real en JUGAR): estructura/nombres Johnny OK,
+  pantalla de carga visible con la cucaracha completa
+  (1.733 píxeles negros medidos en su zona, .scr=1.613),
+  0 píxeles negros en la franja del mensaje y título
+  después. Capturas carga-cucaracha y carga-cucaracha-titulo.
+- No subido a GitHub en esta ronda.
+
+## Salpicadura de la gota tipo Abu Simbel (12-12-2026)
+
+- Esteban aprobó la imagen de frames y pidió probarla en el
+  juego: la gota cayendo sigue siendo la original (`\q`
+  estrecha, con variante estirada y aplanada junto al suelo) y
+  la salpicadura de puntitos se sustituye por 4 frames cian de
+  24x8 (dibujo propio, en `datos/generar_datos.py`): impacto
+  aplastado y ensanchado, coronita de chorritos, gotitas
+  separadas y charquito de línea ancha que desaparece.
+- Sin cambios de lógica: salpica 12 pasos (4 frames x 3), no
+  mata mientras salpica y suena el mismo `pitido_corto`.
+- Binario 32.759 bytes (32768..65526, margen 9 bytes: los
+  nuevos frames añaden glifos); TAP 39.848 bytes; HTML
+  regenerado.
+- Verificado con `verify39.mjs` (JSSpeccy móvil 390x844, toque
+  real en JUGAR/TEST/8): estructura TAP Johnny y SCREEN$
+  intactos, pantalla de carga visible sin «Bytes: Johnny»,
+  título después, gota cayendo estrecha y los 4 frames exactos
+  capturados en la pantalla 8. Capturas gota-abu-cae,
+  gota-abu-1-impacto, 2-coronita, 3-gotitas, 4-charquito y
+  gota-abu-titulo en your_files.
+- No subido a GitHub en esta ronda.
+
+## Salpicadura estrecha de la gota (12-12-2026)
+
+- Esteban pidió probar la salpicadura más estrecha: los 4
+  frames tipo Abu Simbel pasan de 24x8 a 16x8 cian
+  (`datos/generar_gota_estrecha.py`, arte en
+  `datos/generar_datos.py`), dibujados en 2 celdas centradas
+  sobre el punto de impacto (`src/johnny.asm`, dibujo y
+  borrado de zona). Gota cayendo original intacta; lógica y
+  sonido sin cambios (12 pasos, no mata salpicando).
+- Binario 32.725 bytes (32768..65492, margen 43 bytes: 8
+  glifos de salpicadura en vez de 12); TAP 39.814 bytes;
+  HTML regenerado.
+- Verificado con `verify40.mjs` (JSSpeccy móvil 390x844,
+  toque real en JUGAR/TEST/8): estructura TAP Johnny y
+  SCREEN$ intactos, pantalla de carga visible sin
+  «Bytes: Johnny», título después, gota cayendo estrecha y
+  los 4 frames exactos 16x8 en pantalla 8, sin cian fuera
+  de los 16 px. Capturas gota-estrecha-cae,
+  gota-estrecha-1-impacto, 2-coronita, 3-gotitas,
+  4-charquito, gota-estrecha-zoom y gota-estrecha-titulo
+  en your_files.
+- No subido a GitHub en esta ronda.
+
+## Salpicadura muy estrecha de la gota (13-12-2026)
+
+- Esteban aprobó la salpicadura aún más estrecha: solo un poco
+  más ancha que la gota, para que no sobresalga mucho del
+  ladrillo. Los 4 frames tipo Abu Simbel pasan de 16x8 a arte
+  12x8 cian con 10 px visibles como máximo por fila
+  (`datos/generar_gota_muy_estrecha.py`, arte en
+  `datos/generar_datos.py` con `arte12`), dibujados en 2 celdas
+  centradas sobre el punto de impacto (`src/johnny.asm`,
+  x = columna*8-2 en dibujo y borrado de zona). Gota cayendo
+  original intacta; lógica y sonido sin cambios (12 pasos, no
+  mata salpicando).
+- Binario 32.725 bytes (32768..65492, margen 43 bytes, mismo
+  tamaño que la versión de 16 px); TAP 39.814 bytes; HTML
+  regenerado.
+- Verificado con `verify41.mjs` (JSSpeccy móvil 390x844, toque
+  real en JUGAR/TEST/8): estructura TAP Johnny y SCREEN$
+  intactos, pantalla de carga visible sin «Bytes: Johnny»,
+  título después, gota cayendo estrecha y los 4 frames exactos
+  12x8 en pantalla 8 con diferencia 0 píxeles, ancho visible
+  máximo 10 px por fila y sobresaliendo del ladrillo
+  (x48..55) como máximo 2 px por la izquierda y 1 px por la
+  derecha, sin cian fuera de la zona. Capturas
+  gota-muy-estrecha-cae, gota-muy-estrecha-1-impacto,
+  2-coronita, 3-gotitas, 4-charquito, gota-muy-estrecha-zoom
+  y gota-muy-estrecha-titulo en your_files.
+- No subido a GitHub en esta ronda.
+
+## Centrado gota/ladrillo (13-12-2026)
+
+- A petición de Esteban, el ladrillo destino de la gota de las
+  pantallas 3 y 8 se desplaza 4 px para quedar centrado con
+  ella (dibujo visible x45..58, centro 51,5 = centro de la
+  gota de la columna 6; antes centros 55,5 y 47,5). Al quedar
+  a caballo de las columnas 5-7 de la fila 9, las tres celdas
+  van con INK 2 y la plataforma colisiona y soporta igual.
+- En la pantalla 1 la gota se desplaza 2 px a la izquierda
+  sobre su ladrillo (centro 177,5; ladrillo visible
+  x169..182) con el parámetro `e2_dx` por pantalla (byte 29),
+  aplicado al dibujo, al borrado de zona y a la colisión
+  píxel de la gota.
+- Binario 32.758 bytes (margen 10); TAP 39.847 bytes.
+- Verificado con `verify42.mjs` (JSSpeccy móvil, toque real
+  JUGAR/TEST/1/3/8): centros de ladrillo, gota cayendo y
+  salpicadura medidos en las tres pantallas; carga y título
+  OK. Capturas gota-centrada-* en your_files.
+- No subido a GitHub en esta ronda.
