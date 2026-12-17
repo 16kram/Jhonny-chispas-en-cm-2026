@@ -2998,7 +2998,12 @@ enemigo6:
         ld hl,e3_g
         inc (hl)
         ld a,(e3_g)
-        cp 21
+        cp 25                   ; apagado g=10..24: 15 pasos de
+                                ; enemigo (6 frames) = 1,80 s,
+                                ; +0,48 s sobre los 1,32 s de
+                                ; antes (reinicio en 21), para
+                                ; poder pasar cogiendo la
+                                ; bombilla (Esteban 18-12-2026)
         ret c
         xor a
         ld (e3_g),a

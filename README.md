@@ -900,3 +900,16 @@ cada pantalla ~4 s reales, contando frames de interrupción
   Verificado con `verify45.mjs` y regresión
   `verify44.mjs`/`verify43.mjs`.
 - No subido a GitHub en esta ronda.
+
+## Rayo pantalla 9 apagado 0,5 s más (18-12-2026)
+
+- El láser del Cuarto de Clima está apagado ~0,5 s más por
+  ciclo (de 1,32 s a 1,80 s medidos; encendido 1,20 s sin
+  cambio), para que dé tiempo a pasar cogiendo la bombilla
+  sin que mate siempre. Gráfico continuo esfera a esfera y
+  resto del juego sin cambios.
+- Binario 32.636 bytes (margen 132); TAP 39.725 bytes.
+  Verificado con `verify47.mjs` (ciclo medido y travesía
+  guionizada cogiendo la bombilla en 1,35 s sin morir) y
+  regresión `verify45.mjs`/`verify44.mjs`/`verify43.mjs`.
+- No subido a GitHub en esta ronda.
