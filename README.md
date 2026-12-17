@@ -835,3 +835,68 @@ cada pantalla ~4 s reales, contando frames de interrupción
   salpicadura medidos en las tres pantallas; carga y título
   OK. Capturas gota-centrada-* en your_files.
 - No subido a GitHub en esta ronda.
+
+## Colisiones pixel perfect contra enemigos (13-12-2026)
+
+- A petición de Esteban, las muertes por enemigos ya no usan
+  la caja AABB: la rutina `toca_pixel` compara los píxeles
+  reales del bitmap de Johnny (frame y dirección actuales)
+  con los píxeles reales del enemigo en su posición píxel a
+  píxel. Solo mata si algún píxel coincide; el roce de cajas
+  o de huecos transparentes dentro de la silueta no mata.
+  Es más estricto que usar las máscaras rellenas de dibujo.
+- Cubiertos: cucaracha, gota cayendo (la salpicadura sigue
+  sin matar), enemigo vertical de la cloaca, patrulla de la
+  oficina, rayos de los armarios (solo en la fase visible
+  del parpadeo, como se dibujan) y láser del cuarto de
+  climatización (todos sus segmentos). Paredes, plataformas,
+  puerta, interruptor, máquina, agua y termómetro quedan
+  como estaban.
+- Para caber con el margen de 10 bytes se compactó el código
+  (dibujo lento solo XOR para la salpicadura, listas de
+  glifos sin usar fuera del generador) sin tocar velocidad,
+  música ni sincronismo de barrido.
+- Binario 32.755 bytes (32768..65522, margen 13); TAP
+  39.844 bytes; HTML 568.698 bytes.
+- Verificado con `verify43.mjs` (JSSpeccy móvil 390x844,
+  toque real en JUGAR/TEST/REINICIAR y control de variables
+  por poke/peek solo en la verificación): estructura TAP
+  Johnny y SCREEN$ intactos; en modo normal, para los seis
+  peligros, roce de cajas sin píxeles no quita vida y
+  contacto real de píxeles sí (vidas 5->4); en modo TEST el
+  contacto no quita vidas; velocidad de Johnny 75 px en 1 s
+  con música ON. Capturas pixelperfect-* en your_files.
+- No subido a GitHub en esta ronda.
+
+## Gota, tecla en atracción y recorrido cucaracha (17-12-2026)
+
+- Corregida la colisión de la gota: sumar `e2_dx` pisaba HL
+  tras `glifo_gota` y `toca_pixel` leía el sprite desde
+  `params_ram+29` (glifo 0 vacío en pantallas 3 y 8: la gota
+  nunca mataba). Ahora mata al tocar píxeles, el roce no mata
+  y la salpicadura sigue sin matar.
+- En las pantallas de muestra/atracción, una tecla empieza la
+  partida directamente (antes volvía al título), como dice
+  «PULSE UNA TECLA PARA COMENZAR». ENTER sigue alternando la
+  música sin salir.
+- La cucaracha llega un carácter más a la derecha, a w=dw+1
+  antes de girar, como en el BASIC original (línea 2500), en
+  todas las pantallas donde aparece (1, 4, 5, 6 y 7), sin
+  meterse en paredes y con su gráfico original sin animar.
+- Binario 32.758 bytes (margen 10); TAP 39.847 bytes.
+  Verificado con `verify44.mjs` y regresión `verify43.mjs`.
+- No subido a GitHub en esta ronda.
+
+## Bombillas al píxel y silueta sobre objetos (17-12-2026)
+
+- Las bombillas se encienden solo al tocar de verdad sus
+  píxeles (`toca_pixel`), no al rozar su celda; parpadean tres
+  veces, quedan en amarillo brillante y suman una sola vez.
+- La máscara de Johnny lleva un contorno de 1 px: al pasar por
+  delante de un objeto su silueta se recorta sobre él sin
+  mezclarse. Gráficos originales y colisión de ladrillos sin
+  cambios.
+- Binario 32.636 bytes (margen 132); TAP 39.725 bytes.
+  Verificado con `verify45.mjs` y regresión
+  `verify44.mjs`/`verify43.mjs`.
+- No subido a GitHub en esta ronda.

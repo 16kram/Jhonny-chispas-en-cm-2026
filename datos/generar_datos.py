@@ -371,7 +371,6 @@ def gid(bitmap):
 extra = {}
 for name, (charset, code) in {
     "blanco": (251, 32), "bombilla": (251, 144 + 18),
-    "johnny_a": (251, 144), "johnny_b": (251, 145),
     "enganche": (251, 138),  # bloque izquierdo del enganche vagón
 }.items():
     extra[name] = gid(glyph_bytes(charset, code))
@@ -383,10 +382,6 @@ sprite_defs = {
     "spr_johnny_der1": [144, 145, 148, 149],   # a b / e f
     "spr_johnny_izq0": [150, 151, 152, 153],   # g h / i j
     "spr_johnny_izq1": [150, 151, 154, 155],   # g h / k l
-    "spr_enemigo1_der": [156, 157],            # m n
-    "spr_enemigo1_izq": [159, 158],            # p o
-    "spr_enemigo2": [160],                     # q
-    "spr_enemigo2b": [161],                    # r
 }
 for name, codes in sprite_defs.items():
     extra[name] = [gid(glyph_bytes(251, c)) for c in codes]
@@ -540,16 +535,32 @@ for _name in ("spr_johnny_der0", "spr_johnny_der1",
               "spr_johnny_izq0", "spr_johnny_izq1"):
     _codes = sprite_defs[_name]
     _gs = [glyph_bytes(251, c) for c in _codes]
-    _mask_cells = []
+    # Silueta rellena por fila, dilatada 1 px en todas direcciones:
+    # al pasar por delante de un objeto se ve el contorno negro de
+    # Johnny recortado sobre él, sin mezclarse (petición 17-12-2026).
+    _rows = []
     for _cy in range(2):
-        _cell = [bytearray(8), bytearray(8)]
         for _r in range(8):
             _bits = [(_gs[_cy * 2 + _cx][_r] >> (7 - _x)) & 1
                      for _cx in range(2) for _x in range(8)]
             _on = [i for i, b in enumerate(_bits) if b]
+            _row = 0
             if _on:
                 for _i in range(min(_on), max(_on) + 1):
-                    _cell[_i // 8][_r] |= 0x80 >> (_i % 8)
+                    _row |= 1 << (15 - _i)
+            _rows.append(_row)
+    _mask_cells = []
+    for _cy in range(2):
+        _cell = [bytearray(8), bytearray(8)]
+        for _r in range(8):
+            _i = _cy * 8 + _r
+            _m = 0
+            for _j in (_i - 1, _i, _i + 1):
+                if 0 <= _j < 16:
+                    _m |= _rows[_j] | (_rows[_j] << 1) | (_rows[_j] >> 1)
+            _m &= 0xFFFF
+            _cell[0][_r] = _m >> 8
+            _cell[1][_r] = _m & 0xFF
         _mask_cells += [bytes(_cell[0]), bytes(_cell[1])]
     masc_johnny[_name + "_masc"] = [gid(b) for b in _mask_cells]
 
@@ -636,14 +647,18 @@ parts.append(f"GLIFO_RAYO_IZQ equ {extra['rayo_izq']}")
 parts.append(f"GLIFO_RAYO_DER equ {extra['rayo_der']}")
 parts.append("")
 parts.append("; ---- sprites: listas de índices de glifo ----")
-for name in list(sprite_defs) + list(sprite248) + list(sprite_custom) + ["txt_fin"]:
+# Solo las listas que usa el motor (dibujo XOR y colisión
+# pixel perfect por bitmap); las máscaras solo alimentan los
+# datos pre-desplazados y ya no se emiten como listas.
+for name in (["spr_johnny_der0", "spr_johnny_der1",
+              "spr_johnny_izq0", "spr_johnny_izq1",
+              "spr_enemigo4a", "spr_enemigo4b",
+              "spr_enemigo5a", "spr_enemigo5b",
+              "spr_peligro_a", "spr_peligro_b",
+              "spr_explosion_izq", "spr_explosion_der",
+              "spr_interruptor"]
+             + list(sprite_custom) + ["txt_fin"]):
     parts.append(f"{name}: db " + ",".join(str(i) for i in extra[name]))
-parts.append("; máscaras de silueta de Johnny (paralelas a sus frames)")
-for name, ids in masc_johnny.items():
-    parts.append(f"{name}: db " + ",".join(str(i) for i in ids))
-parts.append("; máscaras de enemigos móviles píxel")
-for name, ids in masc_enemigos.items():
-    parts.append(f"{name}: db " + ",".join(str(i) for i in ids))
 parts.append("")
 
 # Sprites con máscara PRE-DESPLAZADOS para los 8 desplazamientos

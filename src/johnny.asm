@@ -399,9 +399,6 @@ dir_linea_pixel:
 ; máscara paralela): sólido, pantalla=(pantalla AND NOT máscara)
 ; OR sprite, el fondo no se ve a través del muñeco.
 dibujar_sprite_pixel:
-        push af
-        xor a : ld (pspr_con_masc),a
-        pop af
         jp dsp_comun_pixel
 
 ; Dibuja sprite con máscara PRE-DESPLAZADO (datos *_ps):
@@ -670,28 +667,12 @@ dsp_bitmap_lento:
         ld de,glifos
         add hl,de
         ld (pspr_glifo),hl
-        ld a,(pspr_con_masc) : or a : jr z,.dsp_sin_masc
-        ld hl,(pspr_masc_ptr)
-        ld a,(hl) : inc hl : ld (pspr_masc_ptr),hl
-        ld h,0 : ld l,a
-        add hl,hl : add hl,hl : add hl,hl
-        ld de,glifos
-        add hl,de
-        ld (pspr_masc_glifo),hl
-.dsp_sin_masc:
         xor a : ld (pspr_linea),a
 .dsp_linea:
         ld hl,(pspr_glifo)
         ld a,(pspr_linea) : ld e,a : ld d,0
         add hl,de
         ld a,(hl) : ld (pspr_byte),a
-        xor a : ld (pspr_masc_byte),a
-        ld a,(pspr_con_masc) : or a : jr z,.dsp_linea_y
-        ld hl,(pspr_masc_glifo)
-        ld a,(pspr_linea) : ld e,a : ld d,0
-        add hl,de
-        ld a,(hl) : ld (pspr_masc_byte),a
-.dsp_linea_y:
         ; y = pspr_y + cy*8 + linea ; columna byte = x/8 + cx
         ld a,(pspr_cy) : add a,a : add a,a : add a,a
         ld hl,pspr_y : add a,(hl)
@@ -707,15 +688,12 @@ dsp_bitmap_lento:
         ld a,(pspr_x) : and 7 : ld (pspr_shift),a
         or a
         jr z,.dsp_sin_shift
-        ; primer byte: glifo >> shift (B=sprite, C=máscara)
+        ; primer byte: glifo >> shift
         ld a,(pspr_byte)
         ld b,a
-        ld a,(pspr_masc_byte)
-        ld c,a
         ld a,(pspr_shift) : ld e,a
 .dsp_shift1:
         srl b
-        srl c
         dec e
         jr nz,.dsp_shift1
         call dsp_aplicar_byte
@@ -726,14 +704,11 @@ dsp_bitmap_lento:
         inc hl
         ld a,(pspr_byte)
         ld b,a
-        ld a,(pspr_masc_byte)
-        ld c,a
         ld a,8 : ld e,a
         ld a,(pspr_shift) : ld d,a
         ld a,e : sub d : ld e,a
 .dsp_shift2:
         sla b
-        sla c
         dec e
         jr nz,.dsp_shift2
         call dsp_aplicar_byte
@@ -741,8 +716,6 @@ dsp_bitmap_lento:
 .dsp_sin_shift:
         ld a,(pspr_byte)
         ld b,a
-        ld a,(pspr_masc_byte)
-        ld c,a
         call dsp_aplicar_byte
 .dsp_sig_linea:
         ld hl,pspr_linea : inc (hl)
@@ -753,17 +726,8 @@ dsp_bitmap_lento:
         ld a,(pspr_cy) : ld b,a : ld a,(pspr_alto) : cp b : jp nz,.dsp_celda_y
         ret
 
-; Aplica un byte de sprite en (HL): B=sprite desplazado,
-; C=máscara desplazada. Con máscara: sólido; sin ella: XOR.
+; Aplica un byte de sprite XOR en (HL): B=sprite desplazado.
 dsp_aplicar_byte:
-        ld a,(pspr_con_masc) : or a : jr z,.dab_xor
-        ld a,c
-        cpl
-        and (hl)
-        or b
-        ld (hl),a
-        ret
-.dab_xor:
         ld a,b
         xor (hl)
         ld (hl),a
@@ -1505,8 +1469,9 @@ titulo:
         call tecla_pulsada_sin_caps
         or a
         jr z,.ti_scroll
-        xor a
-        ld (pant),a
+.ti_empieza:                    ; también desde atracción: una
+        xor a                   ; tecla empieza la partida, como
+        ld (pant),a             ; dice PULSE UNA TECLA PARA COMENZAR
         ld a,5                  ; 5 vidas
         ld (vidas),a
         jp partida
@@ -1668,7 +1633,7 @@ titulo:
         call tecla_pulsada_sin_caps
         pop bc
         or a
-        jp nz,titulo
+        jp nz,.ti_empieza       ; una tecla: a jugar, no al título
         djnz .ti_atract_espera
         ld a,(pant)
         inc a
@@ -1866,6 +1831,7 @@ borrar_zona_titulo:
         jr nz,.bzt_fila
         ret
 
+spr_bombilla: db GLIFO_BOMBILLA
 spr_rayos_izq: db GLIFO_RAYO_IZQ,GLIFO_RAYO_IZQ,GLIFO_RAYO_IZQ
 spr_rayos_der: db GLIFO_RAYO_DER,GLIFO_RAYO_DER,GLIFO_RAYO_DER
 txt_espacios: db "   ",0
@@ -1982,37 +1948,8 @@ cargar_pantalla:
         ld de,params_ram
         ld bc,32
         ldir
-        ; desempaqueta variables (orden de params en generar_datos.py)
-        ld hl,params_ram
-        ld a,(hl) : ld (jy),a : inc hl
-        ld a,(hl) : ld (jx),a : inc hl
-        ld a,(hl) : ld (bl),a : inc hl
-        ld a,(hl) : ld (puy),a : inc hl
-        ld a,(hl) : ld (pux),a : inc hl
-        ld a,(hl) : ld (temp_inc),a : inc hl
-        ld a,(hl) : ld (e1_act),a : inc hl
-        ld a,(hl) : ld (e1_q),a : inc hl
-        ld a,(hl) : ld (e1_w),a : inc hl
-        ld a,(hl) : ld (e1_iw),a : inc hl
-        ld a,(hl) : ld (e1_dw),a : inc hl
-        ld a,(hl) : ld (e1_z),a : inc hl
-        ld a,(hl) : ld (e2_act),a : inc hl
-        ld a,(hl) : ld (e2_k),a : inc hl
-        ld a,(hl) : ld (e2_l),a : inc hl
-        ld a,(hl) : ld (e2_uk),a : inc hl
-        ld a,(hl) : ld (e2_dk),a : inc hl
-        ld a,(hl) : ld (e3_act),a : inc hl
-        ld a,(hl) : ld (e3_f),a : inc hl
-        ld a,(hl) : ld (e3_g),a : inc hl
-        ld a,(hl) : ld (e3_ce3),a : inc hl
-        ld a,(hl) : ld (e3_ce3m),a : inc hl
-        ld a,(hl) : ld (e4_act),a : inc hl
-        ld a,(hl) : ld (e4_o),a : inc hl
-        ld a,(hl) : ld (e4_p),a : inc hl
-        ld a,(hl) : ld (e4_r),a : inc hl
-        ld a,(hl) : ld (e4_u),a : inc hl
-        ld a,(hl) : ld (e4_i),a : inc hl
-        ld a,(hl) : ld (tipo_v),a
+        ; variables de pantalla = alias de params_ram (ver equ
+        ; al final): no hace falta desempaquetarlas a otras celdas
         ; estado inicial
         xor a
         ld (puntos),a
@@ -2370,43 +2307,195 @@ toca_johnny:
         or a
         ret
 
+; Colisión PIXEL PERFECT contra un enemigo/peligro: solape de
+; píxeles reales del bitmap de Johnny (frame actual) con los del
+; sprite enemigo, no de sus cajas ni de las celdas. Un roce de
+; cajas sin píxeles comunes no mata; un solo píxel común sí.
+; HL=lista de glifos enemigo, B=x enemigo, C=y enemigo,
+; D=ancho enemigo en celdas (1 o 2; alto siempre 8).
+; -> carry=1 si hay solape de píxeles.
+toca_pixel:
+        ld (pspr_ptr),hl
+        ld a,d : ld (col_fin),a
+        ld a,b : ld hl,jpx : sub (hl) : ld (col_ini),a  ; dx
+        add a,15 : cp 31 : ret nc       ; dx fuera de -15..15
+        ld a,c : ld hl,jpy : sub (hl) : ld (fil_ini),a  ; dy
+        add a,7 : cp 23 : ret nc        ; dy fuera de -7..15
+        ; frame actual de Johnny (listas contiguas de 4 glifos)
+        ld a,(dir_h) : add a,a
+        ld hl,cframe : add a,(hl)
+        add a,a : add a,a
+        ld e,a : ld d,0
+        ld hl,spr_johnny_der0 : add hl,de
+        ld (pspr_glifo),hl
+        ; filas de Johnny a comparar: max(0,dy)..min(16,dy+8)
+        ld a,(fil_ini) : or a : jp p,.tp_r0
+        xor a
+.tp_r0:
+        ld (fil_act),a
+        ld a,(fil_ini) : add a,8 : cp 16 : jr c,.tp_fin
+        ld a,16
+.tp_fin:
+        ld (fil_fin),a
+.tp_fila:
+        ld a,(fil_act) : ld b,a
+        ld a,(fil_fin) : cp b : jp z,.tp_no : jp c,.tp_no
+        ; bits de Johnny en esta fila -> DE
+        ld a,(fil_act) : ld hl,fil_ini : sub (hl) : ld (cand_y),a
+        ld a,(fil_act) : and 7 : ld c,a
+        ld a,(fil_act) : cp 8 : ld a,0 : jr c,.tp_jizq
+        ld a,2
+.tp_jizq:
+        ld (cand_x),a
+        ld hl,(pspr_glifo) : call .tp_glifo
+        ld (pspr_byte),a
+        ld a,(fil_act) : and 7 : ld c,a
+        ld a,(cand_x) : inc a
+        ld hl,(pspr_glifo) : call .tp_glifo
+        ld e,a : ld a,(pspr_byte) : ld d,a
+        push de
+        ; bits del enemigo en su fila -> HL (alineados a su x)
+        ld a,(cand_y) : ld c,a
+        ld hl,(pspr_ptr) : xor a : call .tp_glifo
+        ld h,a : ld l,0
+        ld a,(col_fin) : dec a : jr z,.tp_desplaza
+        push hl
+        ld a,(cand_y) : ld c,a
+        ld hl,(pspr_ptr) : ld a,1 : call .tp_glifo
+        pop hl : ld l,a
+.tp_desplaza:
+        ld a,(col_ini) : or a : jr z,.tp_and
+        jp p,.tp_derecha
+        neg : ld b,a
+.tp_izquierda:
+        add hl,hl : djnz .tp_izquierda
+        jr .tp_and
+.tp_derecha:
+        ld b,a
+.tp_der_bucle:
+        srl h : rr l : djnz .tp_der_bucle
+.tp_and:
+        pop de
+        ld a,h : and d : jr nz,.tp_si
+        ld a,l : and e : jr nz,.tp_si
+        ld hl,fil_act : inc (hl)
+        jp .tp_fila
+.tp_si:
+        scf
+        ret
+.tp_no:
+        or a
+        ret
+; Byte de un glifo: HL=lista, A=índice en la lista, C=fila 0-7
+.tp_glifo:
+        ld e,a : ld d,0 : add hl,de
+        ld a,(hl) : ld l,a : ld h,0
+        add hl,hl : add hl,hl : add hl,hl
+        ld de,glifos : add hl,de
+        ld e,c : ld d,0 : add hl,de
+        ld a,(hl)
+        ret
+
+; Como toca_pixel, pero si hay solape marca muerto y vuelve
+; directamente al llamante de colisiones (salta su retorno).
+toca_pixel_mortal:
+        call toca_pixel
+        ret nc
+        pop hl
+        ld a,1 : ld (muerto),a
+        ret
+
 colisiones_enemigos_pixel:
         ld a,(e1_act) : or a : jr z,.ce_e2
+        ld a,(e1_z) : or a
+        ld hl,spr_cuca_der0
+        jr z,.ce_e1
+        ld hl,spr_cuca_izq0
+.ce_e1:
         ld a,(e1_px) : ld b,a
         ld a,(e1_q) : add a,a : add a,a : add a,a : ld c,a
-        ld d,16 : ld e,8
-        call toca_johnny
-        jr c,.ce_muerto
+        ld d,2
+        call toca_pixel_mortal
 .ce_e2:
         ld a,(e2_act) : or a : jr z,.ce_e4
         ld a,(e2_splash) : or a : jr nz,.ce_e4  ; salpicando ya no mata
         ld a,(e2_l) : add a,a : add a,a : add a,a
         ld hl,params_ram+29 : add a,(hl) : ld b,a  ; +e2_dx (pantalla 1: -2)
         ld a,(e2_py) : ld c,a
-        ld d,8 : ld e,8
-        call toca_johnny
-        jr c,.ce_muerto
+        push bc                 ; glifo_gota pisa B; y ojo: sumar
+        call glifo_gota         ; e2_dx tras ex de,hl pisaba HL y
+        pop bc                  ; toca_pixel leía params, no la gota
+        ex de,hl                ; DE=lista de glifos de la gota
+        ld d,1
+        call toca_pixel_mortal
 .ce_e4:
-        ld a,(e4_act) : or a : jr z,.ce_e5
+        ld a,(e4_act) : or a : jr z,.ce_e3
         ld a,(jpy) : cp 128 : jr nc,.ce_muerto  ; cayó al agua
+        ld a,(e4_r) : or a
+        ld hl,spr_enemigo4a
+        jr z,.ce_e4b
+        ld hl,spr_enemigo4b
+.ce_e4b:
         ld a,(e4_p) : add a,a : add a,a : add a,a : ld b,a
         ld a,(e4_py) : ld c,a
-        ld d,8 : ld e,8
-        call toca_johnny
-        jr c,.ce_muerto
-.ce_e5:
+        ld d,1
+        call toca_pixel_mortal
+.ce_e3:
         ld a,(e3_act) : or a : ret z
-        ld a,(tipo_v) : cp 1 : jr nz,.ce_e6
-        ld a,(e5_px) : ld b,a
-        ld a,(e3_f) : add a,a : add a,a : add a,a : ld c,a
-        ld d,16 : ld e,8
-        call toca_johnny
-        ret nc
+        ld a,(tipo_v) : or a : jr z,.ce_explosion
+        cp 1 : jr z,.ce_e5
+        jr .ce_e6
 .ce_muerto:
         ld a,1 : ld (muerto),a
         ret
+.ce_e5:
+        ld a,(e3_b) : or a
+        ld hl,spr_enemigo5a
+        jr z,.ce_e5b
+        ld hl,spr_enemigo5b
+.ce_e5b:
+        ld a,(e5_px) : ld b,a
+        ld a,(e3_f) : add a,a : add a,a : add a,a : ld c,a
+        ld d,2
+        call toca_pixel_mortal
+        ret
+.ce_explosion:
+        ; rayos de los armarios: peligro solo con ce3<4 y en la
+        ; fase visible del parpadeo (como se dibujan)
+        ld a,(e3_ce3) : cp 4 : ret nc
+        ld a,(parpadeo) : bit 2,a : ret nz
+        ld hl,spr_explosion_izq
+        ld a,(e3_g) : sub 2 : add a,a : add a,a : add a,a : ld b,a
+        ld a,(e3_f) : add a,a : add a,a : add a,a : ld c,a
+        ld d,2
+        call toca_pixel_mortal
+        ld hl,spr_explosion_der
+        ld a,(e3_g) : add a,2 : add a,a : add a,a : add a,a : ld b,a
+        ld a,(e3_f) : add a,a : add a,a : add a,a : ld c,a
+        ld d,2
+        call toca_pixel_mortal
+        ret
 .ce_e6:
-        ld a,(tipo_v) : cp 2 : ret nz
+        ; láser enemigo 6 si g<10: fila 15, columnas 6-14,
+        ; patrón de 2 glifos repetido + última celda
+        ld a,(e3_g) : cp 10 : jr nc,.ce_interruptor
+        ld a,(e3_f) : or a
+        ld hl,spr_peligro_b
+        jr z,.ce_laser
+        ld hl,spr_peligro_a
+.ce_laser:
+        ld (laser_sprite),hl
+        ld b,48
+.ce_laser_bucle:
+        ld a,b : ld (laser_sprite1),a ; toca_pixel destruye B
+        ld hl,(laser_sprite)
+        ld c,120 : ld d,2
+        call toca_pixel_mortal
+        ld a,(laser_sprite1) : add a,16 : ld b,a : cp 112 : jr c,.ce_laser_bucle
+        ld hl,(laser_sprite)
+        ld b,112 : ld c,120 : ld d,1
+        call toca_pixel_mortal
+.ce_interruptor:
         ; Interruptor en celda (3,7), como la rutina 8100 del
         ; BASIC (8170): sin activarlo no se gana. La antigua
         ; salida por celdas (23,15) era el tope invisible junto
@@ -2670,13 +2759,19 @@ parpadeo_bombillas:
         ret
 
 ; Bombilla sobre la cabeza (líneas 1130 y 3500 del BASIC).
-; Al recogerla parpadea 3 veces, queda encendida en INK 6
-; BRIGHT y suma una sola vez:
+; Se enciende al píxel: solo si Johnny toca los píxeles de la
+; bombilla (toca_pixel), no al rozar su celda. Al encenderse
+; parpadea 3 veces, queda en INK 6 BRIGHT y suma una sola vez:
 ; la detección exige INK 1, así que pasar de nuevo no vuelve a sumar.
 recoger_bombilla:
-        ld a,(jy)
+        ld a,(jpy)
         dec a
-        ld b,a
+        srl a
+        srl a
+        srl a
+        ld b,a                  ; fila (jpy-1)/8: la de la cabeza
+        ld e,3                  ; 3 filas: todo el alto de Johnny
+.rb_fila:
         ld a,(jx)
         dec a
         ld c,a
@@ -2693,6 +2788,24 @@ recoger_bombilla:
         and 7
         cp 1
         jr nz,.rb_siguiente
+        ; al píxel: solo se enciende si Johnny toca de verdad
+        ; los píxeles de la bombilla, no al rozar su celda
+        ld a,c
+        add a,a
+        add a,a
+        add a,a
+        push af                 ; x = columna*8
+        ld a,b
+        add a,a
+        add a,a
+        add a,a
+        ld c,a                  ; y = fila*8
+        pop af
+        ld b,a
+        ld hl,spr_bombilla
+        ld d,1
+        call toca_pixel
+        jp nc,.rb_siguiente     ; roce sin píxeles: no se enciende
         ; encontrada: queda encendida (mismo glifo, INK 6 BRIGHT)
         pop de
         pop bc
@@ -2745,7 +2858,10 @@ recoger_bombilla:
         pop bc
         inc c
         dec d
-        jr nz,.rb_bucle
+        jp nz,.rb_bucle
+        inc b
+        dec e
+        jp nz,.rb_fila
         ret
 
 ; --- Enemigo 1: patrulla horizontal (rutina 2500) ---
@@ -2764,9 +2880,10 @@ enemigo1:
         cp b
         jr c,.e1_choque
         jr z,.e1_choque
-        ld a,1
-        ld (e1_z),a
-.e1_izquierda:
+        ld a,1                  ; w=dw+1: como el BASIC 2500, la
+        ld (e1_z),a             ; cucaracha se dibuja ahí un paso
+        ret                     ; antes de girar (antes retrocedía
+.e1_izquierda:                  ; el mismo tick y no llegaba)
         ld a,(e1_z)
         or a
         jr z,.e1_choque
@@ -2780,21 +2897,6 @@ enemigo1:
         xor a
         ld (e1_z),a
 .e1_choque:
-        ld a,(jy)
-        inc a
-        ld b,a
-        ld a,(e1_q)
-        cp b
-        ret nz
-        ld a,(jx)
-        ld b,a
-        ld a,(e1_w)
-        sub b                   ; w-jx
-        inc a                   ; en 0..2 si se tocan
-        cp 3
-        ret nc
-        ld a,1
-        ld (muerto),a
         ret
 
 ; --- Enemigo 2: caída vertical (rutina 2600) ---
@@ -2829,26 +2931,6 @@ enemigo2:
         call pitido_corto
         ret
 .e2_choque:
-        ld a,(jx)
-        ld b,a
-        ld a,(e2_l)
-        cp b
-        jr z,.e2_fila
-        dec a
-        cp b
-        ret nz
-.e2_fila:
-        ld a,(jy)
-        ld b,a
-        ld a,(e2_k)
-        cp b
-        jr z,.e2_muerto
-        dec a
-        cp b
-        ret nz
-.e2_muerto:
-        ld a,1
-        ld (muerto),a
         ret
 
 ; --- Enemigo 3/5/6 según tipo_v (rutinas 2700 / 8000 / 8100) ---
@@ -2865,41 +2947,6 @@ enemigo3:
 .e3_explosion:
         ld hl,e3_ce3
         dec (hl)
-        ld a,(e3_ce3)
-        cp 4
-        jr nc,.e3_reinicia
-        ; peligro si Johnny está cerca del contador
-        ld a,(e3_f)
-        sub 2
-        ld b,a
-        ld a,(jy)
-        cp b
-        jr c,.e3_reinicia
-        jr z,.e3_reinicia
-        ld a,(e3_f)
-        add a,2
-        ld b,a
-        ld a,(jy)
-        cp b
-        jr nc,.e3_reinicia
-        ld a,(e3_g)
-        sub 4
-        ld b,a
-        ld a,(jx)
-        cp b
-        jr c,.e3_reinicia
-        jr z,.e3_reinicia
-        ld a,(e3_g)
-        add a,4
-        ld b,a
-        ld a,(jx)
-        cp b
-        jr nc,.e3_reinicia
-        ld a,1
-        ld (muerto),a
-.e3_reinicia:
-        ld a,(e3_ce3)
-        or a
         ret nz
         ld a,(e3_ce3m)
         ld (e3_ce3),a
@@ -2937,65 +2984,16 @@ enemigo5:
         xor a
         ld (e3_po),a
 .e5_choque:
-        ld a,(jy)
-        inc a
-        ld b,a
-        ld a,(e3_f)
-        cp b
-        ret nz
-        ld a,(e3_g)
-        ld b,a
-        ld a,(jx)
-        sub b
-        inc a                   ; jx-g+1 en 0..3 si se tocan (x>g-2 y x<g+3)
-        cp 4
-        ret nc
-        ld a,1
-        ld (muerto),a
         ret
 
 ; --- Enemigo 6: láser y interruptor del cuarto de clima (rutina 8100) ---
 enemigo6:
         ld a,(e3_g)
         cp 10
-        jr nc,.e6_interruptor
+        jr nc,.e6_avanza
         ld a,(e3_f)
         xor 1
         ld (e3_f),a
-        ld a,(jy)
-        cp 14
-        jr c,.e6_interruptor
-        ld a,(jx)
-        cp 5
-        jr c,.e6_interruptor
-        cp 14
-        jr nc,.e6_interruptor
-        ld a,1
-        ld (muerto),a
-.e6_interruptor:
-        ld a,(jy)
-        cp 7
-        jr nz,.e6_avanza
-        ld a,(jx)
-        cp 3
-        jr nz,.e6_avanza
-        ld a,(e3_b)
-        or a
-        jr nz,.e6_avanza
-        ld a,1
-        ld (e3_b),a
-        call pitido_bombilla
-        ld hl,spr_interruptor
-        ld b,21
-        ld c,14
-        ld d,2
-        ld e,1
-        ld a,0x44
-        call dibujar_sprite
-        ; Ganar se comprueba cada tick en colisiones_enemigos_pixel:
-        ; interruptor activado + Johnny en el suelo (jpy=120)
-        ; tocando la máquina (jpx=195). Aquí ya no vale la celda
-        ; (23,15) del BASIC, que disparaba antes del contacto.
 .e6_avanza:
         ld hl,e3_g
         inc (hl)
@@ -3042,30 +3040,8 @@ enemigo4:
 .e4_choque:
         ld a,(jy)
         cp 16
-        jr c,.e4_columna
+        ret c
         ld a,1                  ; cayó al agua (y>15)
-        ld (muerto),a
-        ret
-.e4_columna:
-        ld a,(jx)
-        ld b,a
-        ld a,(e4_p)
-        cp b
-        jr z,.e4_fila
-        dec a
-        cp b
-        ret nz
-.e4_fila:
-        ld a,(jy)
-        ld b,a
-        ld a,(e4_o)
-        cp b
-        jr z,.e4_muerto
-        dec a
-        cp b
-        ret nz
-.e4_muerto:
-        ld a,1
         ld (muerto),a
         ret
 
@@ -3223,7 +3199,6 @@ redibujar_sprites:
 ; caer (IX=0 salpicando, la salpicadura va en XOR como hasta
 ; ahora y no mata).
 glifo_gota:
-        ld ix,0
         ld a,(e2_splash)
         or a
         jr z,.gg_cae
@@ -3246,16 +3221,16 @@ glifo_gota:
         cp -2
         jr c,.gg_alterna
         ld hl,spr_gota2_ps      ; pegada al suelo: se aplana
-        ld ix,1
+        ld de,spr_gota2
         ret
 .gg_alterna:
         ld a,(e2_k)
         and 1
         ld hl,spr_gota0_ps      ; gota con forma de gota
-        ld ix,1
+        ld de,spr_gota0
         ret z
         ld hl,spr_gota1_ps      ; gota estirada al caer
-        ld ix,1
+        ld de,spr_gota1
         ret
 
 dibujar_sprites:
@@ -3300,9 +3275,8 @@ dibujar_e2:
         ld a,(e2_py)
         ld b,a
         push bc
-        call glifo_gota         ; HL = glifo, IX = máscara al caer
+        call glifo_gota         ; HL = glifo PS o salpicadura
         pop bc
-        ld (gota_masc),ix
         ld a,(e2_splash)
         or a
         jr z,.ds_e2_gota
@@ -3310,21 +3284,14 @@ dibujar_e2:
         sub 2
         ld c,a
         ld d,2
-        jr .ds_e2_dibuja
-.ds_e2_gota:
-        ld d,1
-.ds_e2_dibuja:
         ld e,1
         ld a,5
-        push hl
-        ld hl,(gota_masc)
-        ld a,h : or l
-        pop hl
+        jp dibujar_sprite_pixel ; salpicadura en XOR
+.ds_e2_gota:
+        ld d,1
+        ld e,1
         ld a,5
-        jr z,.ds_e2_xor
         jp dibujar_sprite_ps
-.ds_e2_xor:
-        jp dibujar_sprite_pixel
 
 dibujar_e4:
         ld a,(e4_act)
@@ -3681,7 +3648,6 @@ musica_msg_cont: ds 1
 titulo_frame: ds 1
 laser_sprite: ds 2
 laser_sprite1: ds 2
-gota_masc: ds 2
 temp_sucia: ds 1
 temp_linea: ds 1
 muerte_color: ds 1
@@ -3689,16 +3655,16 @@ muerte_color: ds 1
 pant:       ds 1
 vidas:      ds 1
 puntos:     ds 1
-bl:         ds 1
-puy:        ds 1
-pux:        ds 1
-temp_inc:   ds 1
+bl equ params_ram+2
+puy equ params_ram+3
+pux equ params_ram+4
+temp_inc equ params_ram+5
 temp:       ds 2
 temp_aviso_cont: ds 1
 temp_color: ds 1                ; color actual del termómetro
 temp_parp_cont: ds 1            ; cuenta del cambio de color
-jx:         ds 1
-jy:         ds 1
+jx equ params_ram+1
+jy equ params_ram+0
 jpx:        ds 1
 jpy:        ds 1
 vy:         ds 1
@@ -3741,10 +3707,6 @@ prev_jpx:   ds 1
 prev_jpy:   ds 1
 prev_jframe: ds 1
 jframe_act: ds 1
-pspr_con_masc: ds 1
-pspr_masc_ptr: ds 2
-pspr_masc_glifo: ds 2
-pspr_masc_byte: ds 1
 pspr_lineas: ds 1
 pspr_bytes:  ds 1
 pspr_dib_bytes: ds 1
@@ -3765,34 +3727,34 @@ puerta_abierta: ds 1
 muerto:     ds 1
 ganado:     ds 1
 siguiente:  ds 1
-e1_act:     ds 1
-e1_q:       ds 1
-e1_w:       ds 1
-e1_iw:      ds 1
-e1_dw:      ds 1
-e1_z:       ds 1
-e2_act:     ds 1
-e2_k:       ds 1
-e2_l:       ds 1
-e2_uk:      ds 1
-e2_dk:      ds 1
+e1_act equ params_ram+6
+e1_q equ params_ram+7
+e1_w equ params_ram+8
+e1_iw equ params_ram+9
+e1_dw equ params_ram+10
+e1_z equ params_ram+11
+e2_act equ params_ram+12
+e2_k equ params_ram+13
+e2_l equ params_ram+14
+e2_uk equ params_ram+15
+e2_dk equ params_ram+16
 e2_splash:  ds 1
 parpadeo:   ds 1               ; contador para parpadeo de rayos
 bomb_parp_slots: ds 24          ; 4 huecos x 6: fase,cuenta,fila,col,ptr
-e3_act:     ds 1
-e3_f:       ds 1
-e3_g:       ds 1
-e3_ce3:     ds 1
-e3_ce3m:    ds 1
+e3_act equ params_ram+17
+e3_f equ params_ram+18
+e3_g equ params_ram+19
+e3_ce3 equ params_ram+20
+e3_ce3m equ params_ram+21
 e3_b:       ds 1
 e3_po:      ds 1
-e4_act:     ds 1
-e4_o:       ds 1
-e4_p:       ds 1
-e4_r:       ds 1
-e4_u:       ds 1
-e4_i:       ds 1
-tipo_v:     ds 1
+e4_act equ params_ram+22
+e4_o equ params_ram+23
+e4_p equ params_ram+24
+e4_r equ params_ram+25
+e4_u equ params_ram+26
+e4_i equ params_ram+27
+tipo_v equ params_ram+28
 params_ram: ds 32
 mapa_ram:   ds 19*32*2
 
